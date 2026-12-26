@@ -24,6 +24,7 @@ This PR
 
 - [ ] I ran the relevant [checks](https://github.com/iosifache/bibliotheca#development-and-releases).
 - [ ] I checked the effect on private artifacts, existing shares and revisions.
+- [ ] I added this pull request's line to the fork changelog at the top of the README.
 - [ ] I updated the README and examples where needed.
 - [ ] Fixtures and screenshots contain no private data or credentials.
 

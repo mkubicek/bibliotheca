@@ -1,12 +1,12 @@
 > [!NOTE]
 > **This is an opinionated version of [iosifache/bibliotheca](https://github.com/iosifache/bibliotheca).** It focuses on collaboration between people and AI agents and on running in a home lab. Changes are kept small so they can be offered back upstream. Badges, downloads, the demo and image names below still refer to the upstream project.
 >
-> **Changes from upstream**
+> **Changelog of this fork** (changes from upstream [`a0e583f`](https://github.com/iosifache/bibliotheca/commit/a0e583f), one line per pull request, newest last)
 >
-> No functional changes yet. The code matches upstream at [`a0e583f`](https://github.com/iosifache/bibliotheca/commit/a0e583f).
+> - **See at a glance that this is a fork and what differs.** This section, and a fixed shape for pull requests. [PR #1](https://github.com/mkubicek/bibliotheca/pull/1) · Upstream: not suitable
 
-<!-- One list entry per merged change, inside the note above:
-> - **What you can now do.** Why it was needed. [Fork PR](url) · Upstream: [PR](url), not proposed, or declined
+<!-- Every pull request adds one line to the list above:
+> - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
 -->
 
 <p align="center"><img src="src/client/public/bibliotheca.svg" width="104" alt="Bibliotheca"></p>
