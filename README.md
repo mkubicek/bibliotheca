@@ -283,6 +283,20 @@ server {
 
 </details>
 
+### Sign in with Cloudflare Access
+
+If [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/) already protects the library hostname, Bibliotheca can accept that sign-in so you do not enter the password as well.
+
+```dotenv
+CLOUDFLARE_ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com
+CLOUDFLARE_ACCESS_AUD=application-audience-tag
+CLOUDFLARE_ACCESS_OWNER_EMAIL=you@example.com
+```
+
+The audience tag is shown in the Access application's settings. Bibliotheca checks the signature, audience and expiry of the Access token and requires your email address, so it needs outbound HTTPS to the team domain to fetch the signing keys. **Anyone who can sign in to Access as that address owns the library.** Access sign-in applies to the web library only; CLI and MCP clients keep using access tokens, and the password keeps working.
+
+Keep the content hostname for previews and guest links outside Access.
+
 ## Configuration and backups
 
 [.env.example](.env.example) lists quotas and session durations. Defaults are 25 MiB per file and 1 GiB total, including revisions. If you change `HOST_PORT`, update the origin too. Enable `TRUST_PROXY` only behind a trusted proxy that overwrites forwarding headers.

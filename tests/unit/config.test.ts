@@ -88,3 +88,19 @@ it("refuses a bootstrap password longer than the login form accepts", () => {
     /ADMIN_PASSWORD/,
   );
 });
+
+it("turns Access sign-in on only with all three settings and HTTPS", () => {
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
+  const load = () =>
+    loadConfig({ encryptionKey: Buffer.alloc(32) }).accessSignIn;
+  expect(load()).toBeUndefined();
+  vi.stubEnv("CLOUDFLARE_ACCESS_TEAM_DOMAIN", "https://team.example.com");
+  expect(load).toThrow("together");
+  vi.stubEnv("CLOUDFLARE_ACCESS_AUD", "audience");
+  vi.stubEnv("CLOUDFLARE_ACCESS_OWNER_EMAIL", "owner@example.com");
+  expect(load()?.teamDomain.origin).toBe("https://team.example.com");
+  vi.stubEnv("CLOUDFLARE_ACCESS_TEAM_DOMAIN", "http://team.example.com");
+  expect(load).toThrow("HTTPS");
+});
