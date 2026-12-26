@@ -3,7 +3,9 @@
 >
 > **Changes from upstream**
 >
-> No functional changes yet. The code matches upstream at [`a0e583f`](https://github.com/iosifache/bibliotheca/commit/a0e583f).
+> Based on upstream [`a0e583f`](https://github.com/iosifache/bibliotheca/commit/a0e583f).
+>
+> - **Sign in once behind Cloudflare Access.** The library accepts the Access sign-in, so you no longer enter its password on top of it. [Fork PR](https://github.com/mkubicek/bibliotheca/pull/2) · Upstream: not proposed
 
 <!-- One list entry per merged change, inside the note above:
 > - **What you can now do.** Why it was needed. [Fork PR](url) · Upstream: [PR](url), not proposed, or declined
