@@ -1,3 +1,4 @@
+import { isDocument } from "../../server/documents/formats";
 import { currentTheme } from "@/lib/theme";
 import { useState, useEffect } from "react";
 import { Button } from "./ui/button";
@@ -85,7 +86,8 @@ export function Revisions({
       <DialogContent className="max-w-3xl max-h-[90dvh] overflow-y-auto">
         <DialogTitle>Version history</DialogTitle>
         <DialogDescription>
-          {title} · Previews are static. Download PDFs to view them.
+          {title} · Previews are static. Download document revisions to view
+          them.
         </DialogDescription>
         {error && <p role="alert">{error}</p>}
         {preview && (
@@ -113,7 +115,7 @@ export function Revisions({
                 {v.sizeBytes.toLocaleString()} bytes
               </p>
             </div>
-            {v.fileType !== "pdf" && (
+            {!isDocument(v.fileType) && (
               <Button
                 size="sm"
                 variant="outline"

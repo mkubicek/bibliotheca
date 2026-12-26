@@ -1,3 +1,8 @@
+import {
+  acceptedFiles,
+  documentLabels,
+  type DocumentType,
+} from "../server/documents/formats";
 import { currentTheme, chooseTheme } from "@/lib/theme";
 import { Revisions } from "@/components/Revisions";
 import { UploadFields } from "@/components/UploadFields";
@@ -64,7 +69,7 @@ interface Artifact {
   id: string;
   title: string;
   slug: string;
-  fileType: "html" | "markdown" | "png" | "jpeg" | "pdf";
+  fileType: "html" | "markdown" | "png" | "jpeg" | DocumentType;
   mediaType: string;
   originalName: string;
   sizeBytes: number;
@@ -271,7 +276,7 @@ function UploadDialog({
         if (!busy) onOpenChange(v);
       }}
       title="Publish artifact"
-      description="Drop files here or choose HTML, Markdown, PNG, JPEG or PDF files."
+      description={`Drop files here or choose HTML, Markdown, PNG, JPEG, ${documentLabels} files.`}
     >
       <form
         onDrop={(e) => {
@@ -363,12 +368,7 @@ function ReplaceDialog({
       <form onSubmit={submit} className="grid gap-4">
         <label className="field-label">
           New file
-          <Input
-            name="file"
-            type="file"
-            accept=".html,.htm,.md,.markdown,.png,.jpg,.jpeg,.pdf"
-            required
-          />
+          <Input name="file" type="file" accept={acceptedFiles} required />
         </label>
         {error && <p className="text-sm text-destructive">{error}</p>}
         <DialogFooter>

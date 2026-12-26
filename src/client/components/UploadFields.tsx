@@ -1,3 +1,4 @@
+import { acceptedFiles } from "../../server/documents/formats";
 import { useState } from "react";
 import { Input } from "./ui/input";
 import { fileDefaults, type Draft } from "@/lib/uploads";
@@ -26,7 +27,7 @@ export function UploadFields({
         <Input
           type="file"
           multiple
-          accept=".html,.htm,.md,.markdown,.png,.jpg,.jpeg,.pdf"
+          accept={acceptedFiles}
           required={!items.length}
           onChange={(e) => select(Array.from(e.target.files ?? []))}
         />

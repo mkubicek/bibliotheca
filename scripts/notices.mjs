@@ -14,6 +14,7 @@ function packageNotice(directory, name) {
     if (text) return text.trim();
   }
   // 2.3.8 omits the repository's LICENSE from its npm tarball.
+  if (name === "saxes") return read("scripts/licenses/saxes.txt");
   if (name === "react-remove-scroll-bar")
     return read("scripts/licenses/react-remove-scroll-bar.txt");
   throw Error("No license notice for " + name);
@@ -33,7 +34,12 @@ export function notices() {
   const entries = ["Node.js " + process.version + "\n\n" + read(nodeLicense)];
   const { packages } = JSON.parse(read("package-lock.json"));
   for (const [directory, info] of Object.entries(packages)) {
-    if (!directory || info.dev || !existsSync(directory)) continue;
+    if (
+      !directory ||
+      (info.dev && directory !== "node_modules/pdfjs-dist") ||
+      !existsSync(directory)
+    )
+      continue;
     const { name, version } = JSON.parse(read(join(directory, "package.json")));
     entries.push(
       name + " " + version + "\n\n" + packageNotice(directory, name),

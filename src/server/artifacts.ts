@@ -1,3 +1,10 @@
+import {
+  acceptedFiles,
+  formats,
+  documentTypes,
+  isDocument,
+} from "./documents/formats.js";
+import { viewers } from "./documents/index.js";
 import { htmlSearchText, markdownSearchText } from "./search.js";
 import type { SqliteDatabase } from "./database.js";
 import type { AppConfig } from "./config.js";
@@ -10,7 +17,7 @@ export const ARTIFACT_TYPES = [
   "markdown",
   "png",
   "jpeg",
-  "pdf",
+  ...documentTypes,
 ] as const;
 export type ArtifactType = (typeof ARTIFACT_TYPES)[number];
 
@@ -152,7 +159,7 @@ function decodeText(contents: Buffer): string {
   }
 }
 
-function detectFile(file: UploadedFile): DetectedFile {
+async function detectFile(file: UploadedFile): Promise<DetectedFile> {
   const extension = path.extname(file.originalName).toLowerCase();
   const contents = file.contents;
   if ([".html", ".htm"].includes(extension)) {
@@ -207,22 +214,18 @@ function detectFile(file: UploadedFile): DetectedFile {
       searchText: "",
     };
   }
-  if (
-    extension === ".pdf" &&
-    contents.length >= 5 &&
-    contents.subarray(0, 5).toString("ascii") === "%PDF-" &&
-    contents.subarray(Math.max(0, contents.length - 1024)).includes("%%EOF")
-  ) {
+  const type = extension.slice(1);
+  if (isDocument(type) && (await viewers[type].validate(contents))) {
     return {
-      fileType: "pdf",
-      mediaType: "application/pdf",
-      extension: ".pdf",
+      fileType: type,
+      mediaType: formats[type],
+      extension,
       searchText: "",
     };
   }
   throw new ArtifactError(
     "unsupported_file",
-    "File must be valid HTML, Markdown, PNG, JPEG, or PDF with a matching extension",
+    "File must be valid HTML, Markdown, PNG, JPEG, or a supported document with a matching extension",
     415,
   );
 }
@@ -463,7 +466,10 @@ export class ArtifactRepository {
     const title = cleanTitle(input.title);
     const slug = validateSlug(input.slug);
     const filename = path.basename(input.filename).slice(0, 255);
-    if (!filename || !/[.](html?|md|markdown|png|jpe?g|pdf)$/i.test(filename))
+    if (
+      !filename ||
+      !acceptedFiles.split(",").includes(path.extname(filename).toLowerCase())
+    )
       throw new ArtifactError(
         "unsupported_file",
         "Filename must use a supported artifact extension",
@@ -500,7 +506,7 @@ export class ArtifactRepository {
   ): Promise<ArtifactRecord> {
     const title = cleanTitle(input.title);
     const slug = validateSlug(input.slug);
-    const detected = detectFile(input.file);
+    const detected = await detectFile(input.file);
     if (input.folderId && !this.getFolder(input.folderId))
       throw new ArtifactError("folder_not_found", "Folder not found", 404);
 
@@ -566,7 +572,7 @@ export class ArtifactRepository {
     const current = this.getArtifact(id);
     if (!current)
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
-    const detected = detectFile(file);
+    const detected = await detectFile(file);
     const reservationId = this.reserveStorage(file.contents.length);
     const storagePath = this.relativeStoragePath(id, detected.extension);
     let finalPath: string | undefined;

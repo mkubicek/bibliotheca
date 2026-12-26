@@ -194,6 +194,29 @@ const migrations = [
   UPDATE comments SET seen=1;
   ALTER TABLE access_tokens ADD COLUMN feedback INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  CREATE TABLE next_artifacts (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    file_type TEXT NOT NULL CHECK(length(file_type)>0),
+    media_type TEXT NOT NULL,
+    original_name TEXT NOT NULL,
+    storage_path TEXT NOT NULL UNIQUE,
+    size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+    search_text TEXT NOT NULL DEFAULT '',
+    folder_id TEXT REFERENCES folders(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL, sha256 TEXT, revision INTEGER NOT NULL DEFAULT 1 CHECK(revision>=1)
+  );
+
+  INSERT INTO next_artifacts SELECT id,title,slug,file_type,media_type,original_name,storage_path,size_bytes,search_text,folder_id,created_at,updated_at,sha256,revision FROM artifacts;
+  DROP TABLE artifacts;
+  ALTER TABLE next_artifacts RENAME TO artifacts;
+  CREATE INDEX artifacts_folder_id_idx ON artifacts(folder_id);
+  CREATE INDEX artifacts_updated_at_idx ON artifacts(updated_at DESC);
+
+  `,
 ];
 
 function databasePath(dataDirectory: string): string {
@@ -228,7 +251,7 @@ export function openDatabase(dataDirectory: string): SqliteDatabase {
   }
   for (let index = version; index < migrations.length; index += 1) {
     // Rebuilding folders must not trigger ON DELETE SET NULL on artifacts.
-    if (index === 6) database.exec("PRAGMA foreign_keys = OFF");
+    if (index === 6 || index === 7) database.exec("PRAGMA foreign_keys = OFF");
     database.transaction(() => {
       database.exec(migrations[index]);
       if (index === 6) {
@@ -253,6 +276,8 @@ export function openDatabase(dataDirectory: string): SqliteDatabase {
         if (database.prepare("PRAGMA foreign_key_check").get())
           throw Error("Invalid folder migration");
       }
+      if (index === 7 && database.prepare("PRAGMA foreign_key_check").get())
+        throw Error("Invalid document migration");
       database.exec(`PRAGMA user_version = ${index + 1}`);
     })();
     database.exec("PRAGMA foreign_keys = ON");

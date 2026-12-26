@@ -171,7 +171,7 @@ it("uses one-time grants and a standalone sandbox shell for owner previews", asy
   expect(storedAnnotation.annotation.detached).toBe(true);
 });
 
-it("renders Markdown without raw HTML and forces PDF to download", async () => {
+it("renders Markdown without raw HTML and serves PDFs inside the sandbox", async () => {
   const { admin, csrfToken, createHtml, enableShare, exchangeShare } =
     await setupApplication();
   const markdown = await createHtml("Temporary", "temporary");
@@ -220,8 +220,10 @@ it("renders Markdown without raw HTML and forces PDF to download", async () => {
     .set("Host", contentHost)
     .set("Sec-Fetch-Dest", "iframe");
   expect(pdfResponse.status).toBe(200);
-  expect(pdfResponse.headers["content-type"]).toMatch(/^application\/pdf/);
-  expect(pdfResponse.headers["content-disposition"]).toContain("attachment");
+  expect(pdfResponse.headers["content-type"]).toMatch(/^text\/html/);
+  expect(pdfResponse.headers["content-security-policy"]).toContain(
+    "sandbox allow-scripts",
+  );
 });
 
 it("keeps owner downloads single-use and separate from embedded previews", async () => {
