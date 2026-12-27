@@ -14,6 +14,12 @@ it("widens the file types without touching upstream's schema version or data", (
       added_by_upstream_later TEXT
     );
     CREATE INDEX artifacts_type_idx ON artifacts(file_type);
+    CREATE TABLE comments (id TEXT PRIMARY KEY);
+    CREATE TABLE admin_sessions (token_hash TEXT PRIMARY KEY);
+    CREATE TABLE content_sessions (token_hash TEXT, authorization_kind TEXT);
+    CREATE TABLE preview_grants (token_hash TEXT);
+    CREATE TABLE preview_render_grants (token_hash TEXT);
+    CREATE TABLE owner_annotation_grants (token_hash TEXT);
     CREATE TABLE shares (
       artifact_id TEXT REFERENCES artifacts(id) ON DELETE CASCADE
     );
@@ -43,9 +49,9 @@ it("reopens its own database", async () => {
   const { application } = await setupApplication();
   const file = application.database.location()!;
   const reopened = openDatabase(file.slice(0, file.lastIndexOf("/")));
-  expect(
-    reopened.prepare("SELECT name FROM fork_migrations").all(),
-  ).toHaveLength(1);
+  // Each fork migration is recorded once, however often the file is opened.
+  const names = reopened.prepare("SELECT name FROM fork_migrations").all();
+  expect(names.length).toBe(new Set(names.map((row) => row.name)).size);
   reopened.close();
 });
 

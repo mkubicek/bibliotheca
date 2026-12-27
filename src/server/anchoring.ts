@@ -66,16 +66,23 @@ export async function followRevision(
   previous: Version,
 ): Promise<void> {
   const { id, updatedAt, fileType } = current.artifact;
-  const anchors = database
-    .prepare(
-      `SELECT id, annotation_quote AS quote,
-         COALESCE(annotation_prefix, '') AS prefix,
-         COALESCE(annotation_suffix, '') AS suffix,
-         annotation_version AS version
-       FROM comments WHERE artifact_id = ? AND annotation_quote IS NOT NULL
-         AND annotation_version IS NOT ?`,
-    )
-    .all(id, updatedAt) as unknown as (Anchor & { id: string })[];
+  // The owner's and guests' comments, and the threads agents started.
+  const tables = ["comments", "thread_entries"] as const;
+  const anchors = tables.flatMap((table) =>
+    (
+      database
+        .prepare(
+          `SELECT id, annotation_quote AS quote,
+             COALESCE(annotation_prefix, '') AS prefix,
+             COALESCE(annotation_suffix, '') AS suffix,
+             annotation_version AS version
+           FROM ${table}
+           WHERE artifact_id = ? AND annotation_quote IS NOT NULL
+             AND annotation_version IS NOT ?`,
+        )
+        .all(id, updatedAt) as unknown as (Anchor & { id: string })[]
+    ).map((row) => ({ table, ...row })),
+  );
   if (!anchors.length) return;
 
   /** The text a comment was last placed in. */
@@ -99,13 +106,14 @@ export async function followRevision(
     textOf,
   );
   // A newer revision may have arrived meanwhile; then this result is stale.
-  const move = database.prepare(
-    `UPDATE comments SET annotation_prefix = ?, annotation_suffix = ?,
-       annotation_version = ?
-     WHERE id = ? AND ? = (SELECT updated_at FROM artifacts WHERE id = ?)`,
-  );
   database.transaction(() => {
-    for (const { id: comment, prefix, suffix } of moves)
-      move.run(prefix, suffix, updatedAt, comment, updatedAt, id);
+    for (const { table, id: comment, prefix, suffix } of moves)
+      database
+        .prepare(
+          `UPDATE ${table} SET annotation_prefix = ?, annotation_suffix = ?,
+             annotation_version = ?
+           WHERE id = ? AND ? = (SELECT updated_at FROM artifacts WHERE id = ?)`,
+        )
+        .run(prefix, suffix, updatedAt, comment, updatedAt, id);
   })();
 }

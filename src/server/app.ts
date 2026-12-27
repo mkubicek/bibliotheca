@@ -9,7 +9,8 @@ import { originHost } from "./config.js";
 import { openDatabase } from "./database.js";
 import { ArtifactRepository } from "./artifacts.js";
 import { AdminSessionService } from "./auth.js";
-import { CommentRepository, SharingService } from "./sharing.js";
+import { SharingService } from "./sharing.js";
+import { ThreadedComments } from "./threads.js";
 import { adminCsp, commonHeaders, errorHandler } from "./http.js";
 import { createAdminApi } from "./admin-routes.js";
 import { createContentApp } from "./content-routes.js";
@@ -26,7 +27,7 @@ export async function createApplication(config: AppConfig) {
     followRevision(database, artifacts, current, contents, previous);
   const sessions = new AdminSessionService(database, config);
   const sharing = new SharingService(database, config, artifacts);
-  const comments = new CommentRepository(database, artifacts);
+  const comments = new ThreadedComments(database, artifacts);
   const uploads = new ExecutorUploadService(database, config, artifacts);
   await uploads.initialize();
 

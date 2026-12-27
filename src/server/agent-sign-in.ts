@@ -2,7 +2,7 @@ import express from "express";
 import type { AppConfig } from "./config.js";
 import type { ArtifactRepository } from "./artifacts.js";
 import type { SqliteDatabase } from "./database.js";
-import type { CommentRepository } from "./sharing.js";
+import type { ThreadedComments } from "./threads.js";
 import { createAccessVerifier } from "./access.js";
 import { originHost } from "./config.js";
 import { createMcpRouter } from "./mcp.js";
@@ -15,7 +15,7 @@ interface Dependencies {
   config: AppConfig;
   database: SqliteDatabase;
   artifacts: ArtifactRepository;
-  comments: CommentRepository;
+  comments: ThreadedComments;
 }
 
 /**

@@ -11,11 +11,7 @@ import {
   type ArtifactRepository,
 } from "./artifacts.js";
 import { FixedWindowRateLimiter } from "./auth.js";
-import {
-  CommentRepository,
-  type ContentAuthorization,
-  SharingService,
-} from "./sharing.js";
+import { type ContentAuthorization, SharingService } from "./sharing.js";
 import {
   acceptedOrigins,
   noStore,
@@ -24,6 +20,8 @@ import {
 } from "./http.js";
 import { shareShellHtml, shareShellScript } from "./share-shell.js";
 import { annotationBridge } from "./annotation-bridge.js";
+import { registerThreadRoutes } from "./thread-routes.js";
+import type { ThreadedComments } from "./threads.js";
 
 const sessionSchema = z.union([
   z.object({ token: z.string().min(20).max(200) }).strict(),
@@ -111,7 +109,7 @@ export interface ContentRouterDependencies {
   config: AppConfig;
   artifacts: ArtifactRepository;
   sharing: SharingService;
-  comments: CommentRepository;
+  comments: ThreadedComments;
 }
 
 export function createContentApp(
@@ -201,7 +199,7 @@ export function createContentApp(
       response.cookie(contentCookieName, result.sessionToken, cookieOptions);
       response.json({
         artifact: serializeArtifact(result.artifact),
-        comments: comments.list(result.artifact.id),
+        comments: comments.threads(result.artifact.id),
         canComment: false,
         previewGrants: {
           embedded: result.embeddedGrant,
@@ -237,7 +235,11 @@ export function createContentApp(
     response.vary("Cookie");
     response.json({
       artifact: serializeArtifact(authorization.artifact),
-      comments: comments.list(authorization.artifact.id),
+      // Guests get upstream's flat list, which holds no replies or agent notes.
+      comments:
+        authorization.kind === "owner"
+          ? comments.threads(authorization.artifact.id)
+          : comments.list(authorization.artifact.id),
       canComment:
         authorization.kind === "share" && authorization.commentsEnabled,
       csrfToken: sharing.contentCsrfToken(
@@ -390,6 +392,14 @@ export function createContentApp(
       );
       await sendArtifact(artifact, response, true);
     },
+  );
+
+  registerThreadRoutes(
+    app,
+    sharing,
+    comments,
+    requireOrigin(contentOrigins),
+    json,
   );
 
   app.post(

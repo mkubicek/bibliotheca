@@ -11,10 +11,10 @@ import { viewers } from "./documents/index.js";
 import { acceptedOrigins, serializeArtifact } from "./http.js";
 import type { ExecutorUploadService } from "./uploads.js";
 
-import type { CommentRepository } from "./sharing.js";
+import type { ThreadedComments } from "./threads.js";
 import { registerCommentTools } from "./comment-tools.js";
 export interface McpDependencies {
-  comments: CommentRepository;
+  comments: ThreadedComments;
   feedback?: boolean;
   config: AppConfig;
   artifacts: ArtifactRepository;

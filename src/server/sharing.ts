@@ -251,7 +251,10 @@ export class SharingService {
     return { sessionToken, artifact };
   }
 
-  createPreviewGrant(artifactId: string): { url: string; expiresAt: string } {
+  createPreviewGrant(
+    artifactId: string,
+    sessionHash?: string,
+  ): { url: string; expiresAt: string } {
     const artifact = this.artifacts.getArtifact(artifactId);
     if (!artifact)
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
@@ -262,6 +265,10 @@ export class SharingService {
         "INSERT INTO preview_grants (token_hash, artifact_id, expires_at, used_at) VALUES (?, ?, ?, NULL)",
       )
       .run(tokenHash(grant), artifact.id, expiresAt);
+    if (sessionHash)
+      this.database
+        .prepare("INSERT INTO preview_owners VALUES (?, ?)")
+        .run(tokenHash(grant), sessionHash);
     return {
       url: `${this.config.contentOrigin.origin}/a/${encodeURIComponent(artifact.slug)}#preview=${grant}`,
       expiresAt,
@@ -354,6 +361,19 @@ export class SharingService {
           ).toISOString(),
           now,
         );
+      // What the link hands on ends with the same library session.
+      const handOn = this.database.prepare(
+        `INSERT INTO preview_owners
+         SELECT ?, session_hash FROM preview_owners WHERE token_hash = ?`,
+      );
+      for (const next of [
+        embeddedGrant,
+        downloadGrant,
+        directGrant,
+        annotationGrant,
+        sessionToken,
+      ])
+        handOn.run(tokenHash(next), tokenHash(grant));
     })();
     return {
       artifact,
