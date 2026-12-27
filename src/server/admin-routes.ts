@@ -434,9 +434,15 @@ export function createAdminApi(
   });
 
   router.post("/artifacts/:id/preview-grant", (request, response) => {
+    const session = response.locals.adminSession as AdminSession;
     response
       .status(201)
-      .json(sharing.createPreviewGrant(routeParameter(request.params.id)));
+      .json(
+        sharing.createPreviewGrant(
+          routeParameter(request.params.id),
+          session.tokenHash,
+        ),
+      );
   });
 
   router.post("/artifacts/:id/share", (request, response) => {
