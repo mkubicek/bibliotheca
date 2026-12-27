@@ -1,3 +1,4 @@
+import { documentTypes } from "./documents/formats.js";
 export function renderShareShell(sample?: { logo: string; data: unknown }) {
   const script = sample
     ? `<script type="application/json" id="offline-sample">${JSON.stringify(sample.data).replaceAll("<", "\\u003c")}</script><script>${shareShellScript}</script>`
@@ -195,7 +196,7 @@ export const shareShellScript = `(() => {
 
   function configurePreview(data) {
     const iframe = document.getElementById("preview");
-    const previewable = ["html", "markdown", "png", "jpeg"].includes(data.artifact.fileType);
+    const previewable = ["html", "markdown", "png", "jpeg", ...${JSON.stringify(documentTypes)}].includes(data.artifact.fileType);
     iframe.addEventListener("load", sendAnnotations);
     if (!previewable) {
       iframe.classList.add("hidden");

@@ -6,6 +6,8 @@ import { z } from "zod/v4";
 import type { AppConfig } from "./config.js";
 import type { ArtifactRepository } from "./artifacts.js";
 import type { AdminSessionService } from "./auth.js";
+import { isDocument } from "./documents/formats.js";
+import { viewers } from "./documents/index.js";
 import { acceptedOrigins, serializeArtifact } from "./http.js";
 import type { ExecutorUploadService } from "./uploads.js";
 
@@ -204,7 +206,11 @@ function createServer(dependencies: McpDependencies): McpServer {
           selected.artifact.fileType === "html" ||
           selected.artifact.fileType === "markdown"
             ? selected.contents.toString("utf8")
-            : undefined,
+            : isDocument(selected.artifact.fileType)
+              ? await viewers[selected.artifact.fileType].text(
+                  selected.contents,
+                )
+              : undefined,
       });
     },
   );

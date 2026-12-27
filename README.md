@@ -6,6 +6,7 @@
 > - **See at a glance that this is a fork and what differs.** This section, and a fixed shape for pull requests. [PR #1](https://github.com/mkubicek/bibliotheca/pull/1) · Upstream: not suitable
 > - **Sign in once behind Cloudflare Access.** The library accepts the Access sign-in, so you no longer enter its password on top of it. [PR #2](https://github.com/mkubicek/bibliotheca/pull/2) · Upstream: not proposed
 > - **MCP clients can sign in with OAuth.** Behind Cloudflare Access, clients that cannot send an access token sign in on a hostname of their own. [PR #3](https://github.com/mkubicek/bibliotheca/pull/3) · Upstream: not proposed
+> - **Publish and review PDF, EPUB and DOCX.** They open in the browser, can be searched by their text and read by agents; EPUB and DOCX can be annotated. [PR #4](https://github.com/mkubicek/bibliotheca/pull/4) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -17,7 +18,7 @@
 
 **Publish artifacts from your terminal or AI agent. Share a link. Collect feedback.**
 
-Bibliotheca is a lightweight, self-hosted artifact server for HTML, Markdown, images and PDFs. Share interactive reports, prototypes and documents, and keep the same link across revisions.
+Bibliotheca is a lightweight, self-hosted artifact server for HTML, Markdown, images, PDF, EPUB and DOCX. Share interactive reports, prototypes and documents, and keep the same link across revisions.
 
 **One container. One data directory.**
 
@@ -61,13 +62,31 @@ The video starts in the offline demo, then switches to a live server. An agent p
 
 ## Features
 
-- **Publish privately.** Drop one or more HTML, Markdown, PNG, JPEG or PDF files into the library. Review titles and slugs before publishing. If some files fail, retry just those files.
+- **Publish privately.** Drop one or more HTML, Markdown, PNG, JPEG, PDF, EPUB or DOCX files into the library. Review titles and slugs before publishing. If some files fail, retry just those files.
 - **Browse like a filesystem.** Start at **Library** (`/`). Open nested folders, follow breadcrumbs, or search across folders by title, slug or text. Publish into the current folder and move or delete selected artifacts together.
 - **Review changes.** Open **Version history** to preview or download earlier files. Restore creates a new revision and keeps the intervening versions. The storage meter includes history.
 - **Control access.** Copy a private link for your own signed-in browser, or create a guest link with optional expiration and comments. **All shared** lists active links, expiry times and unread feedback. Moving an artifact preserves its links. Replacing or restoring it changes what guests see.
-- **Read on any screen.** Choose **System**, **Light** or **Dark** in **Settings → Appearance**. Your browser remembers the choice. Guest links follow the guest’s system theme. HTML runs in a sandbox, Markdown escapes raw HTML, and PDFs are download-only. A separate content hostname enables interactive HTML and text annotations. Historical previews disable scripts.
+- **Read on any screen.** Choose **System**, **Light** or **Dark** in **Settings → Appearance**. Your browser remembers the choice. Guest links follow the guest’s system theme. HTML runs in a sandbox, Markdown escapes raw HTML, and the current document opens inline. A separate content hostname enables interactive HTML and text annotations. Historical previews disable scripts.
 
 **Out of scope** is multi-user account management, arbitrary server-side code execution, remote URL imports, multi-file websites and package registries.
+
+## Document viewers
+
+The current revision opens in the owner preview and guest link. Downloads always return the original bytes. Historical document revisions are download-only. Back up the data directory before upgrading, and do not go back to a build without these viewers once you have uploaded an EPUB or DOCX.
+
+| Format | Preview                                  | Text annotations                 |
+| ------ | ---------------------------------------- | -------------------------------- |
+| PDF    | Local PDF.js canvas with page controls   | No                               |
+| EPUB   | Reflowed XHTML chapters in reading order | With a separate content hostname |
+| DOCX   | Reflowed main document paragraphs        | With a separate content hostname |
+
+EPUB and DOCX readers omit images, external resources, macros and page layout. They require readable UTF-8 XML, with a 16 MiB cumulative limit on decompressed XML. Encrypted books and image-only books are unsupported. Complex PDFs may need the original download. Search looks inside all three, and MCP `get` returns their text.
+
+### Add a viewer
+
+Viewers are trusted TypeScript modules compiled into the application. There is no runtime plugin loader. Add the extension and MIME type to `src/server/documents/formats.ts`, then register three functions in `src/server/documents/index.ts`: `validate` (is this really such a file), `preview` (the page to show) and `text` (what a reader can select on it). Uploads, the sandboxed preview, sharing, comments, search and agent access follow from those. The type checker requires a viewer for every format, and another format needs no database migration.
+
+Prefer static, escaped HTML for text readers. The host supplies the annotation bridge, permissions and sandbox. Reserve `scripted` for reviewed, bundled reader code working with inert bytes. It permits JavaScript even on single-origin deployments. Never forward executable document markup. Test rejected inputs, guest rendering and original downloads before enabling a format.
 
 ## Setup
 
@@ -236,7 +255,7 @@ Send the bytes within an hour by `PUT` to the returned same-origin URL. Include 
 
 **Bibliotheca listens on HTTP. You supply the reverse proxy, TLS certificate and renewal.** Plain HTTP works without a proxy. Use it only on loopback or a trusted isolated network since credentials and files travel in cleartext. For internet access terminate HTTPS at the proxy and keep the backend private.
 
-For interactive previews, route both hostnames to the same process. Use distinct hostnames, not two ports on the same hostname. Omit `CONTENT_ORIGIN` for a single origin with scripts disabled in artifact frames. HTTPS origins enable secure cookies. Both origins must use the same scheme.
+For interactive previews, route both hostnames to the same process. Use distinct hostnames, not two ports on the same hostname. Omit `CONTENT_ORIGIN` for a single origin with scripts disabled in uploaded content. The bundled PDF reader still runs inside its isolated frame. HTTPS origins enable secure cookies. Both origins must use the same scheme.
 
 ```dotenv
 ADMIN_ORIGIN=https://library.example.com
