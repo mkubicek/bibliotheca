@@ -25,7 +25,7 @@ function decodeEntities(value: string): string {
   );
 }
 
-function normalizeSearchText(value: string): string {
+export function normalizeSearchText(value: string): string {
   return value.replace(/\s+/g, " ").trim().slice(0, 5_000_000);
 }
 

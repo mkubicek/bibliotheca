@@ -71,7 +71,7 @@ The video starts in the offline demo, then switches to a live server. An agent p
 
 ## Document viewers
 
-The current revision opens in the owner preview and guest link. Downloads always return the original bytes. Historical document revisions are download-only. Back up the data directory before upgrading. The new database version cannot be opened by older binaries.
+The current revision opens in the owner preview and guest link. Downloads always return the original bytes. Historical document revisions are download-only. Back up the data directory before upgrading, and do not go back to a build without these viewers once you have uploaded an EPUB or DOCX.
 
 | Format | Preview                                  | Text annotations                 |
 | ------ | ---------------------------------------- | -------------------------------- |
@@ -79,11 +79,11 @@ The current revision opens in the owner preview and guest link. Downloads always
 | EPUB   | Reflowed XHTML chapters in reading order | With a separate content hostname |
 | DOCX   | Reflowed main document paragraphs        | With a separate content hostname |
 
-EPUB and DOCX readers omit images, external resources, macros and page layout. They require readable UTF-8 XML, with a 16 MiB cumulative limit on decompressed XML. Encrypted books and image-only books are unsupported. Complex PDFs may need the original download. Document searches use metadata.
+EPUB and DOCX readers omit images, external resources, macros and page layout. They require readable UTF-8 XML, with a 16 MiB cumulative limit on decompressed XML. Encrypted books and image-only books are unsupported. Complex PDFs may need the original download. Search looks inside all three, and MCP `get` returns their text.
 
 ### Add a viewer
 
-Viewers are trusted TypeScript modules compiled into the application. There is no runtime plugin loader. Add the extension and MIME type to `src/server/documents/formats.ts`, then register a validator and HTML preview in `src/server/documents/index.ts`. The type checker requires a viewer for every document format. The upload fields, storage checks and preview shell use the same format list. No database migration is needed for another extension.
+Viewers are trusted TypeScript modules compiled into the application. There is no runtime plugin loader. Add the extension and MIME type to `src/server/documents/formats.ts`, then register three functions in `src/server/documents/index.ts`: `validate` (is this really such a file), `preview` (the page to show) and `text` (what a reader can select on it). Uploads, the sandboxed preview, sharing, comments, search and agent access follow from those. The type checker requires a viewer for every format, and another format needs no database migration.
 
 Prefer static, escaped HTML for text readers. The host supplies the annotation bridge, permissions and sandbox. Reserve `scripted` for reviewed, bundled reader code working with inert bytes. It permits JavaScript even on single-origin deployments. Never forward executable document markup. Test rejected inputs, guest rendering and original downloads before enabling a format.
 

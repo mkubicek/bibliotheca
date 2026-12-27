@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
+import { applyForkMigrations } from "./fork-migrations.js";
 
 export class SqliteDatabase extends DatabaseSync {
   transaction<T>(operation: () => T) {
@@ -257,5 +258,6 @@ export function openDatabase(dataDirectory: string): SqliteDatabase {
     })();
     database.exec("PRAGMA foreign_keys = ON");
   }
+  applyForkMigrations(database);
   return database;
 }

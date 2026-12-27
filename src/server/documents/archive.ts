@@ -70,3 +70,12 @@ export function escapeText(value: string) {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;");
 }
+
+/** The text of markup this folder generated: tags removed, escapes undone. */
+export function unescapeText(html: string) {
+  return html
+    .replace(/<[^>]*>/g, "")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&amp;", "&");
+}

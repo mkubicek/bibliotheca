@@ -1,5 +1,6 @@
 import { posix } from "node:path";
-import { archive, escapeText, parse } from "./archive.js";
+import type { Viewer } from "./index.js";
+import { archive, escapeText, parse, unescapeText } from "./archive.js";
 type Book = Awaited<ReturnType<typeof archive>>;
 
 async function docx(book: Book) {
@@ -21,7 +22,7 @@ async function docx(book: Book) {
     },
     ({ name }) => {
       if (name === "w:t") reading = false;
-      if (name === "w:p") html += "</p>";
+      if (name === "w:p") html += "</p>\n";
     },
   );
   if (!body) throw Error("Missing document body");
@@ -104,20 +105,36 @@ async function epub(book: Book) {
   return parts.join("<hr>");
 }
 
-export function reader(render: (book: Book) => Promise<string>) {
-  return async (bytes: Buffer) => {
+function reader(render: (book: Book) => Promise<string>): Viewer {
+  async function body(bytes: Buffer) {
     const book = await archive(bytes);
     try {
-      const body = await render(book);
-      if (!body.replace(/<[^>]*>/g, "").trim()) throw Error("No readable text");
-      return (
-        '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}body{max-width:68ch;margin:auto;padding:5vw;font:1.15rem/1.65 Georgia,serif;overflow-wrap:anywhere}hr{margin:3em 0}pre{white-space:pre-wrap}</style></head><body>' +
-        body +
-        "</body></html>"
-      );
+      const content = await render(book);
+      if (!unescapeText(content).trim()) throw Error("No readable text");
+      return content;
     } finally {
       book.close();
     }
+  }
+  return {
+    async validate(bytes) {
+      try {
+        await body(bytes);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    async preview(bytes) {
+      return (
+        '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}body{max-width:68ch;margin:auto;padding:5vw;font:1.15rem/1.65 Georgia,serif;overflow-wrap:anywhere}hr{margin:3em 0}pre{white-space:pre-wrap}</style></head><body>' +
+        (await body(bytes)) +
+        "</body></html>"
+      );
+    },
+    async text(bytes) {
+      return unescapeText(await body(bytes));
+    },
   };
 }
 export const readDocx = reader(docx);

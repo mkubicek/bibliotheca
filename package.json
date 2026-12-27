@@ -10,7 +10,7 @@
     "dev": "npm run build:client && tsx watch src/server/index.ts",
     "build": "npm run build:client && npm run build:server",
     "build:client": "vite build --config config/vite.config.ts",
-    "build:server": "tsc -p config/tsconfig.server.json",
+    "build:server": "tsc -p config/tsconfig.server.json && esbuild dist/server/documents/pdf-text.js --bundle --minify --platform=node --format=esm --outfile=dist/server/documents/pdf-text.js --allow-overwrite",
     "start": "node dist/server/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p config/tsconfig.server.json",
     "lint": "eslint --config config/eslint.config.js .",

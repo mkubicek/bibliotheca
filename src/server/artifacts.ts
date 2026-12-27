@@ -5,7 +5,11 @@ import {
   isDocument,
 } from "./documents/formats.js";
 import { viewers } from "./documents/index.js";
-import { htmlSearchText, markdownSearchText } from "./search.js";
+import {
+  htmlSearchText,
+  markdownSearchText,
+  normalizeSearchText,
+} from "./search.js";
 import type { SqliteDatabase } from "./database.js";
 import type { AppConfig } from "./config.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -220,7 +224,7 @@ async function detectFile(file: UploadedFile): Promise<DetectedFile> {
       fileType: type,
       mediaType: formats[type],
       extension,
-      searchText: "",
+      searchText: normalizeSearchText(await viewers[type].text(contents)),
     };
   }
   throw new ArtifactError(

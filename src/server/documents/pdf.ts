@@ -1,8 +1,17 @@
 import { isSea, getAsset } from "node:sea";
 import { readFile } from "node:fs/promises";
+import { pdfText } from "./pdf-text.js";
 
 export const pdf = {
   scripted: true,
+  // An encrypted or damaged PDF still uploads and downloads; it just has no text.
+  async text(bytes: Buffer) {
+    try {
+      return await pdfText(bytes);
+    } catch {
+      return "";
+    }
+  },
   async validate(bytes: Buffer) {
     return (
       bytes.subarray(0, 5).toString("ascii") === "%PDF-" &&
