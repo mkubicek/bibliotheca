@@ -304,7 +304,7 @@ Keep the content hostname for previews and guest links outside Access.
 Some MCP clients cannot send an access token and expect OAuth. Cloudflare Access can run that flow for them with [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/). Give it a third hostname, so clients with access tokens keep using the library hostname unchanged:
 
 1. Point the new hostname at Bibliotheca without rewriting the `Host` header.
-2. Create a second self-hosted Access application for it, allow only your address, and enable **Managed OAuth** with the redirect URIs your clients use.
+2. Create a second self-hosted Access application for it, allow only your address, and enable **Managed OAuth** with the redirect URIs your clients use. Claude on the web, desktop and mobile needs `https://claude.ai/api/mcp/auth_callback`; for clients that run on your computer, such as Claude Code, allow localhost and loopback clients.
 3. Add these settings and connect the client to `https://agents.example.com/mcp`.
 
 ```dotenv
