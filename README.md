@@ -7,6 +7,7 @@
 > - **Sign in once behind Cloudflare Access.** The library accepts the Access sign-in, so you no longer enter its password on top of it. [PR #2](https://github.com/mkubicek/bibliotheca/pull/2) · Upstream: not proposed
 > - **MCP clients can sign in with OAuth.** Behind Cloudflare Access, clients that cannot send an access token sign in on a hostname of their own. [PR #3](https://github.com/mkubicek/bibliotheca/pull/3) · Upstream: not proposed
 > - **Publish and review PDF, EPUB and DOCX.** They open in the browser, can be searched by their text and read by agents; EPUB and DOCX can be annotated. [PR #4](https://github.com/mkubicek/bibliotheca/pull/4) · Upstream: not proposed
+> - **Annotate PDFs.** Select text on a page and comment on it, as with other documents. [PR #5](https://github.com/mkubicek/bibliotheca/pull/5) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
