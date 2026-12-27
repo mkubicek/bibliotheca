@@ -1,77 +1,10 @@
-import type { ArtifactRecord } from "./artifacts.js";
+import type { ArtifactRecord, ArtifactRepository } from "./artifacts.js";
 import type { SqliteDatabase } from "./database.js";
 import { isDocument } from "./documents/formats.js";
 import { viewers } from "./documents/index.js";
 import { renderMarkdown } from "./markdown.js";
-import { htmlSearchText } from "./search.js";
-
-/** How much surrounding text decides between places, and how much is stored. */
-const CONTEXT = 32;
-const STORED = 120;
-/** A shorter quote found once, with both sides changed, is likely chance. */
-const SHORT = 16;
-
-export interface Quote {
-  quote: string;
-  prefix: string;
-  suffix: string;
-}
-
-const squeeze = (value: string) => value.replace(/\s+/g, "");
-
-/**
- * Finds where a quote now is. Returns nothing when it is gone or could be in
- * more than one place: a highlight in the wrong place is worse than none.
- * Whitespace is ignored, as the preview's annotation script does.
- */
-export function findQuote(text: string, target: Quote): Quote | null {
-  return quoteFinder(text)(target);
-}
-
-/** Reads the text once, however many quotes are then looked up in it. */
-function quoteFinder(text: string) {
-  let squeezed = "";
-  const origin: number[] = [];
-  for (let index = 0; index < text.length; index += 1) {
-    if (/\s/.test(text[index])) continue;
-    squeezed += text[index];
-    origin.push(index);
-  }
-  return (target: Quote): Quote | null => {
-    const quote = squeeze(target.quote);
-    if (!quote) return null;
-    const prefix = squeeze(target.prefix).slice(-CONTEXT);
-    const suffix = squeeze(target.suffix).slice(0, CONTEXT);
-    let best = -1;
-    let places: number[] = [];
-    for (
-      let at = squeezed.indexOf(quote);
-      at >= 0;
-      at = squeezed.indexOf(quote, at + 1)
-    ) {
-      const after = at + quote.length;
-      // No context means the quote stood at that edge of the text.
-      const score =
-        Number(prefix ? squeezed.endsWith(prefix, at) : at === 0) +
-        Number(
-          suffix
-            ? squeezed.startsWith(suffix, after)
-            : after === squeezed.length,
-        );
-      if (score > best) [best, places] = [score, [at]];
-      else if (score === best) places.push(at);
-    }
-    if (places.length !== 1 || (best === 0 && quote.length < SHORT))
-      return null;
-    const start = origin[places[0]];
-    const end = origin[places[0] + quote.length - 1] + 1;
-    return {
-      quote: text.slice(start, end),
-      prefix: text.slice(Math.max(0, start - STORED), start),
-      suffix: text.slice(end, end + STORED),
-    };
-  };
-}
+import { relocate, type Anchor } from "./relocate.js";
+import { htmlSearchText, SEARCH_TEXT_LIMIT } from "./search.js";
 
 const entities: Record<string, string> = {
   mdash: "—",
@@ -105,11 +38,20 @@ export async function readableText(
   );
 }
 
-interface Row {
-  id: string;
-  quote: string;
-  prefix: string | null;
-  suffix: string | null;
+/** A version of an artifact, with the text search already holds for it. */
+export interface Version {
+  artifact: ArtifactRecord;
+  searchText: string;
+}
+
+/**
+ * A document's search text is the text its preview shows, so it need not be
+ * read from the file again. HTML and Markdown are indexed differently.
+ */
+function indexedText({ artifact, searchText }: Version) {
+  return isDocument(artifact.fileType) && searchText.length < SEARCH_TEXT_LIMIT
+    ? searchText || undefined
+    : undefined;
 }
 
 /**
@@ -118,33 +60,52 @@ interface Row {
  */
 export async function followRevision(
   database: SqliteDatabase,
-  artifact: ArtifactRecord,
+  artifacts: ArtifactRepository,
+  current: Version,
   contents: Buffer,
+  previous: Version,
 ): Promise<void> {
-  const rows = database
+  const { id, updatedAt, fileType } = current.artifact;
+  const anchors = database
     .prepare(
-      `SELECT id, annotation_quote AS quote, annotation_prefix AS prefix,
-         annotation_suffix AS suffix
-       FROM comments WHERE artifact_id = ? AND annotation_quote IS NOT NULL`,
+      `SELECT id, annotation_quote AS quote,
+         COALESCE(annotation_prefix, '') AS prefix,
+         COALESCE(annotation_suffix, '') AS suffix,
+         annotation_version AS version
+       FROM comments WHERE artifact_id = ? AND annotation_quote IS NOT NULL
+         AND annotation_version IS NOT ?`,
     )
-    .all(artifact.id) as unknown as Row[];
-  if (!rows.length) return;
-  const find = quoteFinder(await readableText(artifact.fileType, contents));
+    .all(id, updatedAt) as unknown as (Anchor & { id: string })[];
+  if (!anchors.length) return;
+
+  /** The text a comment was last placed in. */
+  async function textOf(version: string | null) {
+    const indexed =
+      version === previous.artifact.updatedAt && indexedText(previous);
+    if (indexed) return indexed;
+    const matches = artifacts
+      .listArtifactRevisions(id)
+      .filter((item) => item.createdAt === version);
+    if (matches.length !== 1) return undefined;
+    const revision = Number(matches[0].revision);
+    const old = await artifacts.readArtifactRevision(id, revision);
+    return readableText(old.artifact.fileType, old.contents);
+  }
+
   // Search first, so that the write lock covers only the writes.
-  const moves = rows.flatMap((row) => {
-    const found = find({
-      quote: row.quote,
-      prefix: row.prefix ?? "",
-      suffix: row.suffix ?? "",
-    });
-    return found ? [{ id: row.id, ...found }] : [];
-  });
+  const moves = await relocate(
+    anchors,
+    indexedText(current) ?? (await readableText(fileType, contents)),
+    textOf,
+  );
+  // A newer revision may have arrived meanwhile; then this result is stale.
   const move = database.prepare(
     `UPDATE comments SET annotation_prefix = ?, annotation_suffix = ?,
-       annotation_version = ? WHERE id = ?`,
+       annotation_version = ?
+     WHERE id = ? AND ? = (SELECT updated_at FROM artifacts WHERE id = ?)`,
   );
   database.transaction(() => {
-    for (const { id, prefix, suffix } of moves)
-      move.run(prefix, suffix, artifact.updatedAt, id);
+    for (const { id: comment, prefix, suffix } of moves)
+      move.run(prefix, suffix, updatedAt, comment, updatedAt, id);
   })();
 }

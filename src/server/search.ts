@@ -25,8 +25,10 @@ function decodeEntities(value: string): string {
   );
 }
 
+export const SEARCH_TEXT_LIMIT = 5_000_000;
+
 export function normalizeSearchText(value: string): string {
-  return value.replace(/\s+/g, " ").trim().slice(0, 5_000_000);
+  return value.replace(/\s+/g, " ").trim().slice(0, SEARCH_TEXT_LIMIT);
 }
 
 export function htmlSearchText(value: string): string {
