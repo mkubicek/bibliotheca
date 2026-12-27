@@ -109,28 +109,35 @@ export async function followRevision(
   artifact: ArtifactRecord,
   contents: Buffer,
 ): Promise<void> {
-  const rows = database
-    .prepare(
-      `SELECT id, annotation_quote AS quote, annotation_prefix AS prefix,
-         annotation_suffix AS suffix
-       FROM comments WHERE artifact_id = ? AND annotation_quote IS NOT NULL`,
-    )
-    .all(artifact.id) as unknown as Row[];
-  if (!rows.length) return;
-  const text = await readableText(artifact.fileType, contents);
-  const move = database.prepare(
-    `UPDATE comments SET annotation_prefix = ?, annotation_suffix = ?,
-       annotation_version = ? WHERE id = ?`,
+  const select = (table: string) =>
+    database
+      .prepare(
+        `SELECT id, annotation_quote AS quote, annotation_prefix AS prefix,
+           annotation_suffix AS suffix
+         FROM ${table} WHERE artifact_id = ? AND annotation_quote IS NOT NULL`,
+      )
+      .all(artifact.id) as unknown as Row[];
+  // The owner's and guests' comments, and the threads agents started.
+  const tables = ["comments", "thread_entries"].map(
+    (table) => [table, select(table)] as const,
   );
+  if (!tables.some(([, rows]) => rows.length)) return;
+  const text = await readableText(artifact.fileType, contents);
   database.transaction(() => {
-    for (const row of rows) {
-      const found = findQuote(text, {
-        quote: row.quote,
-        prefix: row.prefix ?? "",
-        suffix: row.suffix ?? "",
-      });
-      if (found)
-        move.run(found.prefix, found.suffix, artifact.updatedAt, row.id);
+    for (const [table, rows] of tables) {
+      const move = database.prepare(
+        `UPDATE ${table} SET annotation_prefix = ?, annotation_suffix = ?,
+           annotation_version = ? WHERE id = ?`,
+      );
+      for (const row of rows) {
+        const found = findQuote(text, {
+          quote: row.quote,
+          prefix: row.prefix ?? "",
+          suffix: row.suffix ?? "",
+        });
+        if (found)
+          move.run(found.prefix, found.suffix, artifact.updatedAt, row.id);
+      }
     }
   })();
 }

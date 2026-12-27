@@ -1,0 +1,213 @@
+import { randomUUID } from "node:crypto";
+import { ArtifactError, type ArtifactRepository } from "./artifacts.js";
+import type { SqliteDatabase } from "./database.js";
+import { CommentRepository, type CommentRecord } from "./sharing.js";
+
+export interface ThreadComment extends Omit<CommentRecord, "authorType"> {
+  authorType: CommentRecord["authorType"] | "agent";
+  /** The comment that started the thread; its own id for that one. */
+  threadId: string;
+  needsDecision?: boolean;
+  resolved?: boolean;
+}
+
+export interface Author {
+  type: "owner" | "agent";
+  /** Shown for an agent. */
+  name?: string;
+}
+
+interface EntryRow {
+  id: string;
+  artifact_id: string;
+  thread_id: string;
+  author: "owner" | "agent";
+  agent_name: string | null;
+  body: string;
+  annotation_quote: string | null;
+  annotation_prefix: string | null;
+  annotation_suffix: string | null;
+  annotation_version: string | null;
+  created_at: string;
+}
+
+interface StateRow {
+  thread_id: string;
+  needs_decision: number;
+  resolved_at: string | null;
+}
+
+/**
+ * Comments with replies, and comments agents started. Both live in tables of
+ * their own, so `list()`, which serves guests, cannot return them.
+ */
+export class ThreadedComments extends CommentRepository {
+  constructor(
+    private readonly store: SqliteDatabase,
+    private readonly library: ArtifactRepository,
+  ) {
+    super(store, library);
+  }
+
+  /** Everything, for the owner and the owner's agents. Never for guests. */
+  threads(artifactId: string): ThreadComment[] {
+    const comments: ThreadComment[] = this.list(artifactId).map((comment) => ({
+      ...comment,
+      threadId: comment.id,
+    }));
+    const version = this.library.getArtifact(artifactId)!.updatedAt;
+    const entries = this.store
+      .prepare("SELECT * FROM thread_entries WHERE artifact_id = ?")
+      .all(artifactId) as unknown as EntryRow[];
+    const states = new Map(
+      (
+        this.store
+          .prepare("SELECT * FROM thread_state WHERE artifact_id = ?")
+          .all(artifactId) as unknown as StateRow[]
+      ).map((state) => [state.thread_id, state]),
+    );
+    return [...comments, ...entries.map((row) => entry(row, version))]
+      .map((comment) => {
+        if (comment.id !== comment.threadId) return comment;
+        const state = states.get(comment.id);
+        return {
+          ...comment,
+          needsDecision: Boolean(state?.needs_decision),
+          resolved: Boolean(state?.resolved_at),
+        };
+      })
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  /** A comment an agent makes of its own accord. Guests never see it. */
+  start(
+    artifactId: string,
+    name: string,
+    body: string,
+    annotation?: { quote: string; prefix: string; suffix: string },
+    needsDecision = false,
+  ): string {
+    if (!this.library.getArtifact(artifactId))
+      throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
+    const id = randomUUID();
+    this.store.transaction(() => {
+      const author: Author = { type: "agent", name };
+      this.insert(id, artifactId, id, author, body, annotation);
+      this.setState(artifactId, id, needsDecision);
+    })();
+    return id;
+  }
+
+  /** Adds to a thread. The owner answering settles what was asked. */
+  reply(artifactId: string, threadId: string, author: Author, body: string) {
+    this.requireThread(artifactId, threadId);
+    this.store.transaction(() => {
+      this.insert(randomUUID(), artifactId, threadId, author, body);
+      if (author.type === "owner") this.setState(artifactId, threadId, false);
+    })();
+  }
+
+  resolve(artifactId: string, threadId: string, resolved: boolean) {
+    this.requireThread(artifactId, threadId);
+    this.setState(artifactId, threadId, false, resolved);
+  }
+
+  /** Deletes a reply, or a whole thread an agent started. */
+  deleteEntry(artifactId: string, id: string) {
+    const removed = this.store
+      .prepare(
+        "DELETE FROM thread_entries WHERE artifact_id = ? AND (id = ? OR thread_id = ?)",
+      )
+      .run(artifactId, id, id);
+    if (!removed.changes)
+      throw new ArtifactError("comment_not_found", "Comment not found", 404);
+    this.store.prepare("DELETE FROM thread_state WHERE thread_id = ?").run(id);
+  }
+
+  private insert(
+    id: string,
+    artifactId: string,
+    threadId: string,
+    author: Author,
+    bodyValue: string,
+    annotation?: { quote: string; prefix: string; suffix: string },
+  ) {
+    const body = bodyValue.trim();
+    if (!body || body.length > 5000)
+      throw new ArtifactError(
+        "invalid_comment",
+        "Comment must be between 1 and 5000 characters",
+      );
+    const version = this.library.getArtifact(artifactId)!.updatedAt;
+    this.store
+      .prepare("INSERT INTO thread_entries VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .run(
+        id,
+        artifactId,
+        threadId,
+        author.type,
+        author.name?.trim().slice(0, 80) || null,
+        body,
+        annotation?.quote ?? null,
+        annotation?.prefix ?? null,
+        annotation?.suffix ?? null,
+        annotation ? version : null,
+        new Date().toISOString(),
+      );
+  }
+
+  private setState(
+    artifactId: string,
+    threadId: string,
+    needsDecision: boolean,
+    resolved?: boolean,
+  ) {
+    this.store
+      .prepare(
+        `INSERT INTO thread_state (thread_id, artifact_id, needs_decision, resolved_at)
+         VALUES (?, ?, ?, ?)
+         ON CONFLICT(thread_id) DO UPDATE SET needs_decision = excluded.needs_decision,
+           resolved_at = CASE WHEN ? THEN excluded.resolved_at ELSE resolved_at END`,
+      )
+      .run(
+        threadId,
+        artifactId,
+        Number(needsDecision),
+        resolved ? new Date().toISOString() : null,
+        Number(resolved !== undefined),
+      );
+  }
+
+  private requireThread(artifactId: string, threadId: string) {
+    const found = this.store
+      .prepare(
+        `SELECT 1 FROM comments WHERE id = ? AND artifact_id = ?
+         UNION SELECT 1 FROM thread_entries WHERE id = ? AND thread_id = id AND artifact_id = ?`,
+      )
+      .get(threadId, artifactId, threadId, artifactId);
+    if (!found)
+      throw new ArtifactError("comment_not_found", "Comment not found", 404);
+  }
+}
+
+function entry(row: EntryRow, artifactVersion: string): ThreadComment {
+  return {
+    id: row.id,
+    threadId: row.thread_id,
+    artifactId: row.artifact_id,
+    authorType: row.author,
+    displayName: row.author === "owner" ? "Owner" : (row.agent_name ?? "Agent"),
+    body: row.body,
+    annotation:
+      row.annotation_quote && row.annotation_version
+        ? {
+            quote: row.annotation_quote,
+            prefix: row.annotation_prefix ?? "",
+            suffix: row.annotation_suffix ?? "",
+            artifactVersion: row.annotation_version,
+            detached: row.annotation_version !== artifactVersion,
+          }
+        : null,
+    createdAt: row.created_at,
+  };
+}

@@ -7,6 +7,7 @@ import type { SqliteDatabase } from "./database.js";
  */
 const forkMigrations: Array<[string, (database: SqliteDatabase) => void]> = [
   ["any-document-type", allowAnyFileType],
+  ["comment-threads", createThreadTables],
 ];
 
 export function applyForkMigrations(database: SqliteDatabase): void {
@@ -67,4 +68,37 @@ function allowAnyFileType(database: SqliteDatabase): void {
     ALTER TABLE next_artifacts RENAME TO artifacts;
   `);
   for (const { sql } of extras) database.exec(String(sql));
+}
+
+/**
+ * Replies and agent notes stay out of upstream's `comments` table, which is what
+ * guests are shown. The trigger removes a thread with the comment that began it.
+ */
+function createThreadTables(database: SqliteDatabase): void {
+  database.exec(`
+    CREATE TABLE thread_entries (
+      id TEXT PRIMARY KEY,
+      artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+      thread_id TEXT NOT NULL,
+      author TEXT NOT NULL CHECK (author IN ('owner', 'agent')),
+      agent_name TEXT,
+      body TEXT NOT NULL,
+      annotation_quote TEXT,
+      annotation_prefix TEXT,
+      annotation_suffix TEXT,
+      annotation_version TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX thread_entries_artifact_idx ON thread_entries(artifact_id);
+    CREATE TABLE thread_state (
+      thread_id TEXT PRIMARY KEY,
+      artifact_id TEXT NOT NULL REFERENCES artifacts(id) ON DELETE CASCADE,
+      needs_decision INTEGER NOT NULL DEFAULT 0,
+      resolved_at TEXT
+    );
+    CREATE TRIGGER thread_follows_comment AFTER DELETE ON comments BEGIN
+      DELETE FROM thread_entries WHERE thread_id = OLD.id;
+      DELETE FROM thread_state WHERE thread_id = OLD.id;
+    END;
+  `);
 }

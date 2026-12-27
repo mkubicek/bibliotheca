@@ -14,6 +14,7 @@ it("widens the file types without touching upstream's schema version or data", (
       added_by_upstream_later TEXT
     );
     CREATE INDEX artifacts_type_idx ON artifacts(file_type);
+    CREATE TABLE comments (id TEXT PRIMARY KEY);
     CREATE TABLE shares (
       artifact_id TEXT REFERENCES artifacts(id) ON DELETE CASCADE
     );
@@ -45,7 +46,7 @@ it("reopens its own database", async () => {
   const reopened = openDatabase(file.slice(0, file.lastIndexOf("/")));
   expect(
     reopened.prepare("SELECT name FROM fork_migrations").all(),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
   reopened.close();
 });
 
