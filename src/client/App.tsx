@@ -720,6 +720,21 @@ function CommentsDialog({
                   disabled={readOnly}
                   size="icon"
                   variant="ghost"
+                  className="ml-auto"
+                  aria-label="Copy link to comment"
+                  title="Copy private link to this comment"
+                  onClick={() =>
+                    void copyText(
+                      `${location.origin}/?view=${artifact.id}&comment=${comment.id}`,
+                    )
+                  }
+                >
+                  <Copy className="h-4 w-4" />
+                </Button>
+                <Button
+                  disabled={readOnly}
+                  size="icon"
+                  variant="ghost"
                   aria-label="Delete comment"
                   onClick={() =>
                     confirm({
@@ -1514,10 +1529,18 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
           },
         )) as { url: string };
         const url = new URL(window.location.href);
+        // A link to one comment only means something for its own artifact.
+        if (url.searchParams.get("view") !== artifact.id)
+          url.searchParams.delete("comment");
         url.searchParams.set("view", artifact.id);
         window.history.replaceState(null, "", url);
+        const comment = url.searchParams.get("comment");
         setPreviewArtifact(artifact);
-        setPreviewUrl(grant.url);
+        setPreviewUrl(
+          comment
+            ? `${grant.url}&comment=${encodeURIComponent(comment)}`
+            : grant.url,
+        );
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "Preview failed");
       }
@@ -2235,6 +2258,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
           if (!value) {
             const url = new URL(window.location.href);
             url.searchParams.delete("view");
+            url.searchParams.delete("comment");
             if (!offline) window.history.replaceState(null, "", url);
             setPreviewArtifact(null);
             setPreviewUrl(null);

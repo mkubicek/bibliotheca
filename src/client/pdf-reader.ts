@@ -14,6 +14,20 @@ function failed() {
     "Unable to display this PDF. Download the original to open it locally.";
   sheet.hidden = true;
 }
+interface Quote {
+  quote: string;
+  prefix: string;
+  suffix: string;
+}
+// The annotation script asks for the page of a comment that is not on screen. It
+// can ask before the document has loaded, so the request waits here.
+let wanted: Quote | null = null;
+let turn = () => {};
+document.addEventListener("bibliotheca:find", (event) => {
+  wanted = (event as CustomEvent<Quote>).detail;
+  turn();
+});
+const squeeze = (value: string) => value.replace(/\s+/g, "");
 async function start() {
   const source = document.querySelector("#data")!;
   const data = Uint8Array.from(atob(source.textContent!), (c) =>
@@ -88,6 +102,31 @@ async function start() {
   }
   addEventListener("resize", fit);
   await show(1);
+  async function find(target: Quote) {
+    const quote = squeeze(target.quote);
+    let fallback = 0;
+    for (let number = 1; number <= pdf.numPages; number++) {
+      const { items } = await (await pdf.getPage(number)).getTextContent();
+      const text = squeeze(
+        items.map((item) => ("str" in item ? item.str : "")).join(""),
+      );
+      const at = text.indexOf(quote);
+      if (at < 0) continue;
+      const before = text.slice(0, at);
+      const prefix = squeeze(target.prefix);
+      if (before.endsWith(prefix) || prefix.endsWith(before))
+        return show(number);
+      fallback ||= number;
+    }
+    if (fallback) await show(fallback);
+  }
+  turn = () => {
+    if (!wanted) return;
+    const target = wanted;
+    wanted = null;
+    void find(target);
+  };
+  turn();
   // The frame may have been resized while the first page was drawing.
   fit();
 }
