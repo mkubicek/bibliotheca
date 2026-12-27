@@ -1,4 +1,3 @@
-import { readDocx, readEpub } from "./books.js";
 import { type DocumentType } from "./formats.js";
 import { pdf } from "./pdf.js";
 
@@ -16,8 +15,16 @@ export interface Viewer {
   /** Only trusted viewer code may run on single-origin installations. */
   scripted?: boolean;
 }
+/** A viewer's parsing libraries load with its first file, not with the server. */
+function onFirstUse(load: () => Promise<Viewer>): Viewer {
+  return {
+    validate: async (bytes) => (await load()).validate(bytes),
+    preview: async (bytes) => (await load()).preview(bytes),
+    text: async (bytes) => (await load()).text(bytes),
+  };
+}
 export const viewers: Record<DocumentType, Viewer> = {
   pdf,
-  epub: readEpub,
-  docx: readDocx,
+  epub: onFirstUse(async () => (await import("./books.js")).readEpub),
+  docx: onFirstUse(async () => (await import("./books.js")).readDocx),
 };
