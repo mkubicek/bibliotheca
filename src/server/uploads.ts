@@ -47,6 +47,7 @@ export class ExecutorUploadService {
     private readonly config: AppConfig,
     private readonly artifacts: ArtifactRepository,
     private readonly callerId = "",
+    private readonly uploadOrigin = config.adminOrigin,
   ) {
     this.uploadDirectory = path.join(config.dataDirectory, "tmp", "uploads");
   }
@@ -56,6 +57,7 @@ export class ExecutorUploadService {
       this.config,
       this.artifacts,
       callerId,
+      this.uploadOrigin,
     );
   }
 
@@ -92,7 +94,7 @@ export class ExecutorUploadService {
   }
 
   private uploadUrl(uploadId: string) {
-    return new URL(`/uploads/${uploadId}`, this.config.adminOrigin).toString();
+    return new URL(`/uploads/${uploadId}`, this.uploadOrigin).toString();
   }
 
   private rowById(uploadId: string): UploadRow | null {

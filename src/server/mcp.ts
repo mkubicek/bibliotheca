@@ -16,7 +16,7 @@ export interface McpDependencies {
   config: AppConfig;
   artifacts: ArtifactRepository;
   uploads: ExecutorUploadService;
-  sessions: AdminSessionService;
+  sessions: Pick<AdminSessionService, "authenticateBearer" | "canReadFeedback">;
 }
 
 function result(value: unknown) {

@@ -104,3 +104,28 @@ it("turns Access sign-in on only with all three settings and HTTPS", () => {
   vi.stubEnv("CLOUDFLARE_ACCESS_TEAM_DOMAIN", "http://team.example.com");
   expect(load).toThrow("HTTPS");
 });
+
+it("accepts agent sign-in only with its own hostname and Access application", () => {
+  const read = () =>
+    loadConfig({ encryptionKey: Buffer.alloc(32) }).accessSignIn?.agents;
+  vi.stubEnv("ADMIN_ORIGIN", "https://library.example.com");
+  vi.stubEnv("CLOUDFLARE_ACCESS_AGENT_ORIGIN", "https://agents.example.com");
+  vi.stubEnv("CLOUDFLARE_ACCESS_AGENT_AUD", "agent-audience");
+  expect(read).toThrow("three Cloudflare Access");
+  vi.stubEnv("CLOUDFLARE_ACCESS_TEAM_DOMAIN", "https://team.example.com");
+  vi.stubEnv("CLOUDFLARE_ACCESS_AUD", "audience");
+  vi.stubEnv("CLOUDFLARE_ACCESS_OWNER_EMAIL", "owner@example.com");
+  expect(read()).toMatchObject({
+    audience: "agent-audience",
+    readFeedback: false,
+  });
+  vi.stubEnv("CLOUDFLARE_ACCESS_AGENT_READ_FEEDBACK", "true");
+  expect(read()?.readFeedback).toBe(true);
+  vi.stubEnv("CLOUDFLARE_ACCESS_AGENT_AUD", "audience");
+  expect(read).toThrow("its own Access application");
+  vi.stubEnv("CLOUDFLARE_ACCESS_AGENT_AUD", "agent-audience");
+  vi.stubEnv("CLOUDFLARE_ACCESS_AGENT_ORIGIN", "https://library.example.com");
+  expect(read).toThrow("hostname of its own");
+  vi.stubEnv("CLOUDFLARE_ACCESS_AGENT_ORIGIN", "http://agents.example.com");
+  expect(read).toThrow("HTTPS");
+});

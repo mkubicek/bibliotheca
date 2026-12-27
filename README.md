@@ -5,6 +5,7 @@
 >
 > - **See at a glance that this is a fork and what differs.** This section, and a fixed shape for pull requests. [PR #1](https://github.com/mkubicek/bibliotheca/pull/1) · Upstream: not suitable
 > - **Sign in once behind Cloudflare Access.** The library accepts the Access sign-in, so you no longer enter its password on top of it. [PR #2](https://github.com/mkubicek/bibliotheca/pull/2) · Upstream: not proposed
+> - **MCP clients can sign in with OAuth.** Behind Cloudflare Access, clients that cannot send an access token sign in on a hostname of their own. [PR #3](https://github.com/mkubicek/bibliotheca/pull/3) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -294,11 +295,27 @@ CLOUDFLARE_ACCESS_AUD=application-audience-tag
 CLOUDFLARE_ACCESS_OWNER_EMAIL=you@example.com
 ```
 
-The audience tag is shown in the Access application's settings. Bibliotheca checks the signature, audience and expiry of the Access token and requires your email address, so it needs outbound HTTPS to the team domain to fetch the signing keys. **Anyone who can sign in to Access as that address owns the library.** Access sign-in applies to the web library only; CLI and MCP clients keep using access tokens, and the password keeps working.
+The audience tag is shown in the Access application's settings. Bibliotheca checks the signature, audience and expiry of the Access token and requires your email address, so it needs outbound HTTPS to the team domain to fetch the signing keys. **Anyone who can sign in to Access as that address owns the library.** This signs you into the web library. CLI and MCP clients keep using access tokens (MCP clients that need OAuth are covered below), and the password keeps working.
 
 Signing out or changing the password also ends the Access session of that browser. Other devices keep theirs and are signed in again from it, so revoke those sessions in Cloudflare Zero Trust.
 
 Keep the content hostname for previews and guest links outside Access, so guests can open a link without signing in. With a single hostname (no `CONTENT_ORIGIN`), guest links are on the library hostname and Access asks guests to sign in too.
+
+#### MCP clients that sign in with OAuth
+
+Some MCP clients cannot send an access token and expect OAuth. Cloudflare Access can run that flow for them with [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/). Give it a third hostname, so clients with access tokens keep using the library hostname unchanged:
+
+1. Point the new hostname at Bibliotheca without rewriting the `Host` header.
+2. Create a second self-hosted Access application for it, allow only your address, and enable **Managed OAuth** with the redirect URIs your clients use. Claude on the web, desktop and mobile needs `https://claude.ai/api/mcp/auth_callback`; for clients that run on your computer, such as Claude Code, allow localhost and loopback clients.
+3. Add these settings and connect the client to `https://agents.example.com/mcp`.
+
+```dotenv
+CLOUDFLARE_ACCESS_AGENT_ORIGIN=https://agents.example.com
+CLOUDFLARE_ACCESS_AGENT_AUD=audience-tag-of-the-second-application
+CLOUDFLARE_ACCESS_AGENT_READ_FEEDBACK=false
+```
+
+That hostname serves only MCP and executor uploads. A signed-in client can do what an access token can: read, publish and organize artifacts, not share them. Set the last value to `true` to let it read guest comments. Remove the Access session in Cloudflare to revoke it. Executor uploads need a client that can send its own OAuth token with the `PUT`; hosted chat clients usually cannot.
 
 ## Configuration and backups
 

@@ -87,6 +87,41 @@ function accessSignIn(): AccessSignIn | undefined {
   return { teamDomain, audience, ownerEmail };
 }
 
+function agentSignIn(
+  signIn: AccessSignIn | undefined,
+  libraryOrigins: URL[],
+): AccessSignIn | undefined {
+  const [url, audience] = [
+    "CLOUDFLARE_ACCESS_AGENT_ORIGIN",
+    "CLOUDFLARE_ACCESS_AGENT_AUD",
+  ].map((name) => process.env[name]?.trim() ?? "");
+  if (!url && !audience) return signIn;
+  if (!signIn || !url || !audience)
+    throw new Error(
+      "Agent sign-in needs CLOUDFLARE_ACCESS_AGENT_ORIGIN, CLOUDFLARE_ACCESS_AGENT_AUD and the three Cloudflare Access sign-in settings",
+    );
+  // A shared audience would let an agent's sign-in open a full owner session.
+  if (audience === signIn.audience)
+    throw new Error(
+      "CLOUDFLARE_ACCESS_AGENT_AUD must belong to its own Access application",
+    );
+  const agentOrigin = origin(url);
+  if (agentOrigin.protocol !== "https:")
+    throw new Error("CLOUDFLARE_ACCESS_AGENT_ORIGIN must use HTTPS");
+  if (
+    libraryOrigins.some((used) => originHost(used) === originHost(agentOrigin))
+  )
+    throw new Error(
+      "CLOUDFLARE_ACCESS_AGENT_ORIGIN needs a hostname of its own",
+    );
+  const readFeedback =
+    process.env.CLOUDFLARE_ACCESS_AGENT_READ_FEEDBACK === "true";
+  return {
+    ...signIn,
+    agents: { origin: agentOrigin, audience, readFeedback },
+  };
+}
+
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const port = overrides.port ?? positiveInteger("PORT", 3000);
   const dataDirectory =
@@ -125,7 +160,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     encryptionKey:
       overrides.encryptionKey ??
       loadKey(dataDirectory, process.env.SHARE_TOKEN_ENCRYPTION_KEY),
-    accessSignIn: accessSignIn(),
+    accessSignIn: agentSignIn(accessSignIn(), [adminOrigin, contentOrigin]),
     uploadLimitBytes: positiveInteger("UPLOAD_LIMIT_BYTES", 25 * 1024 * 1024),
     storageLimitBytes: positiveInteger(
       "STORAGE_LIMIT_BYTES",

@@ -14,6 +14,7 @@ import { adminCsp, commonHeaders, errorHandler } from "./http.js";
 import { createAdminApi } from "./admin-routes.js";
 import { createContentApp } from "./content-routes.js";
 import { createMcpRouter } from "./mcp.js";
+import { createAgentSignIn } from "./agent-sign-in.js";
 import { ExecutorUploadService } from "./uploads.js";
 
 export async function createApplication(config: AppConfig) {
@@ -96,6 +97,7 @@ export async function createApplication(config: AppConfig) {
   );
 
   const content = createContentApp({ config, artifacts, sharing, comments });
+  const agents = createAgentSignIn({ config, database, artifacts, comments });
 
   const adminHost = originHost(config.adminOrigin);
   const contentHost = originHost(config.contentOrigin);
@@ -119,6 +121,10 @@ export async function createApplication(config: AppConfig) {
     }
     if (host === adminHost) {
       admin(request, response, next);
+      return;
+    }
+    if (agents && host === agents.host) {
+      agents.app(request, response, next);
       return;
     }
 
