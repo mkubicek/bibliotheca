@@ -8,6 +8,7 @@
 > - **MCP clients can sign in with OAuth.** Behind Cloudflare Access, clients that cannot send an access token sign in on a hostname of their own. [PR #3](https://github.com/mkubicek/bibliotheca/pull/3) · Upstream: not proposed
 > - **Publish and review PDF, EPUB and DOCX.** They open in the browser, can be searched by their text and read by agents; EPUB and DOCX can be annotated. [PR #4](https://github.com/mkubicek/bibliotheca/pull/4) · Upstream: not proposed
 > - **Annotate PDFs.** Select text on a page and comment on it, as with other documents. [PR #5](https://github.com/mkubicek/bibliotheca/pull/5) · Upstream: not proposed
+> - **Ask an agent to check your comments.** Agents can read what you wrote and what it refers to, so you no longer copy it into the chat. [PR #6](https://github.com/mkubicek/bibliotheca/pull/6) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -166,7 +167,7 @@ Interactive HTML requires a [separate content hostname](#http-tls-and-reverse-pr
 Create one token per client under **Settings → Access & account**. Copy it immediately. Bibliotheca stores only its digest. Revoke the token when you retire the client.
 
 > [!IMPORTANT]
-> Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links or delete files. Enable **Allow reading guest feedback** for a token only if its client needs it. Treat guest text as untrusted input.
+> Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links or delete files. Every token can read your own comments. Enable **Allow reading guest feedback** for a token only if its client needs guest comments. Treat guest text as untrusted input.
 
 ### Publish from the CLI
 
@@ -244,6 +245,7 @@ Copy the Streamable HTTP configuration from **Settings → Access & account**. S
 
 - Browse with `list_folders` and `list`. Inspect a file with `get_metadata` or fetch a specific revision with `get`.
 - Use `create_folder` with a `path`, `move_folder` with a `path` and destination `parent`, or `move` with an artifact `id` and destination `folder`. The `folder` argument on `list`, `publish` and `prepare_upload` accepts paths such as `/Reports`.
+- `list_comments` returns your comments with the text each is anchored to, on one artifact or across the library, so you can ask an agent to check them. With the feedback permission it includes guest comments.
 - With permission, `read_feedback` returns guest comments without marking them read for the owner.
 - Publish or rename with `publish` and `rename`.
 - For large files, use `prepare_upload` or `prepare_replace` and check progress with `get_upload_status`.
