@@ -226,3 +226,40 @@ it("forgets the permission with the token", async () => {
     .expect(204);
   expect(rows()).toEqual([]);
 });
+
+it("shows the model and effort an agent reports, per entry", async () => {
+  const setup = await library();
+  const { artifact, add, writer } = setup;
+  const root = await add({
+    body: "Friday?",
+    model: "claude-opus-5-6",
+    effort: "high",
+  });
+  await call(setup, writer.bearerToken, "reply_to_comment", {
+    id: artifact.id,
+    threadId: root.id,
+    body: "Checked again",
+    model: "claude-sonnet-5-6\n",
+  });
+  await call(setup, writer.bearerToken, "reply_to_comment", {
+    id: artifact.id,
+    threadId: root.id,
+    body: "Done",
+  });
+  const { comments } = await call(setup, writer.bearerToken, "list_comments", {
+    id: artifact.id,
+  });
+  expect(comments).toMatchObject([
+    {
+      displayName: "Claude · claude-opus-5-6 · high",
+      model: "claude-opus-5-6",
+      effort: "high",
+    },
+    {
+      displayName: "Claude · claude-sonnet-5-6",
+      model: "claude-sonnet-5-6",
+    },
+    { displayName: "Claude" },
+  ]);
+  expect(comments[2]).not.toHaveProperty("model");
+});

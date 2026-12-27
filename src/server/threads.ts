@@ -9,12 +9,18 @@ export interface ThreadComment extends Omit<CommentRecord, "authorType"> {
   threadId: string;
   needsDecision?: boolean;
   resolved?: boolean;
+  /** The model and reasoning effort an agent reported for this entry. */
+  model?: string;
+  effort?: string;
 }
 
 export interface Author {
   type: "owner" | "agent";
   /** Shown for an agent. */
   name?: string;
+  /** As the agent reports them. */
+  model?: string;
+  effort?: string;
 }
 
 const ENTRY_LIMIT = 500;
@@ -25,6 +31,8 @@ interface EntryRow {
   thread_id: string;
   author: "owner" | "agent";
   agent_name: string | null;
+  agent_model: string | null;
+  agent_effort: string | null;
   body: string;
   annotation_quote: string | null;
   annotation_prefix: string | null;
@@ -102,12 +110,13 @@ export class ThreadedComments extends CommentRepository {
     body: string,
     annotation?: { quote: string; prefix: string; suffix: string },
     needsDecision = false,
+    ran: Pick<Author, "model" | "effort"> = {},
   ): string {
     if (!this.library.getArtifact(artifactId))
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
     const id = randomUUID();
     this.store.transaction(() => {
-      const author: Author = { type: "agent", name };
+      const author: Author = { type: "agent", name, ...ran };
       this.insert(id, artifactId, id, author, body, annotation);
       this.setState(artifactId, id, needsDecision);
     })();
@@ -192,7 +201,13 @@ export class ThreadedComments extends CommentRepository {
       );
     const version = this.library.getArtifact(artifactId)!.updatedAt;
     this.store
-      .prepare("INSERT INTO thread_entries VALUES (?,?,?,?,?,?,?,?,?,?,?)")
+      .prepare(
+        `INSERT INTO thread_entries
+           (id, artifact_id, thread_id, author, agent_name, body,
+            annotation_quote, annotation_prefix, annotation_suffix,
+            annotation_version, created_at, agent_model, agent_effort)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      )
       .run(
         id,
         artifactId,
@@ -205,6 +220,8 @@ export class ThreadedComments extends CommentRepository {
         annotation?.suffix ?? null,
         annotation ? version : null,
         new Date().toISOString(),
+        label(author.model),
+        label(author.effort),
       );
   }
 
@@ -242,13 +259,25 @@ export class ThreadedComments extends CommentRepository {
   }
 }
 
+/** One short line, whatever the agent sent. */
+function label(value: string | undefined): string | null {
+  return value?.replace(/\s+/g, " ").trim().slice(0, 60) || null;
+}
+
 function entry(row: EntryRow, artifactVersion: string): ThreadComment {
   return {
     id: row.id,
     threadId: row.thread_id,
     artifactId: row.artifact_id,
     authorType: row.author,
-    displayName: row.author === "owner" ? "Owner" : (row.agent_name ?? "Agent"),
+    displayName:
+      row.author === "owner"
+        ? "Owner"
+        : [row.agent_name ?? "Agent", row.agent_model, row.agent_effort]
+            .filter(Boolean)
+            .join(" · "),
+    ...(row.agent_model && { model: row.agent_model }),
+    ...(row.agent_effort && { effort: row.agent_effort }),
     body: row.body,
     annotation:
       row.annotation_quote && row.annotation_version

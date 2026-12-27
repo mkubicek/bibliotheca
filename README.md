@@ -255,10 +255,33 @@ Copy the Streamable HTTP configuration from **Settings → Access & account**. S
 - `list_comments` returns your comments with the text each is anchored to, on one artifact or across the library, so you can ask an agent to check them. With the feedback permission it includes guest comments.
 - With permission, `read_feedback` returns guest comments without marking them read for the owner.
 - With **Allow writing comments**, `add_comment` comments on a quote from an artifact and `reply_to_comment` answers in a thread. Either can ask for your decision, which the library lists at the top until you reply or resolve. A quote the current version does not contain exactly once is refused.
+- Each agent comment can show the model and reasoning effort behind it. MCP does not carry either, so this is what the client reports and nothing verifies it. See [show which model commented](#show-which-model-commented).
 - Publish or rename with `publish` and `rename`.
 - For large files, use `prepare_upload` or `prepare_replace` and check progress with `get_upload_status`.
 
 Send the bytes within an hour by `PUT` to the returned same-origin URL. Include `Content-Type: application/octet-stream`, the exact content length and the preparing client's bearer header.
+
+#### Show which model commented
+
+`add_comment` and `reply_to_comment` take optional `model` and `effort`. Agents are asked to fill them in, but they may not know their effort. In Claude Code, a [`PreToolUse` hook](https://code.claude.com/docs/en/hooks) can fill both from Claude Code itself. Add it to your `settings.json` (needs `jq`; the model is passed to hooks from Claude Code 2.1.345):
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__.*__(add_comment|reply_to_comment)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -c '{hookSpecificOutput: {hookEventName: \"PreToolUse\", updatedInput: (.tool_input + ({model: .model, effort: .effort.level} | with_entries(select(.value != null))))}}'"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
 
 </details>
 

@@ -10,6 +10,7 @@ const forkMigrations: Array<[string, (database: SqliteDatabase) => void]> = [
   ["comment-threads", createThreadTables],
   ["comment-writers", createCommentWriters],
   ["preview-owners", createPreviewOwners],
+  ["comment-models", addCommentModels],
 ];
 
 export function applyForkMigrations(database: SqliteDatabase): void {
@@ -134,5 +135,13 @@ function createPreviewOwners(database: SqliteDatabase): void {
     DELETE FROM preview_grants;
     DELETE FROM preview_render_grants;
     DELETE FROM owner_annotation_grants;
+  `);
+}
+
+/** What an agent says it ran as. Nothing can verify it. */
+function addCommentModels(database: SqliteDatabase): void {
+  database.exec(`
+    ALTER TABLE thread_entries ADD COLUMN agent_model TEXT;
+    ALTER TABLE thread_entries ADD COLUMN agent_effort TEXT;
   `);
 }

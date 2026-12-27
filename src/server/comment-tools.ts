@@ -109,6 +109,22 @@ export function registerCommentTools(
     .optional()
     .describe("The owner has to decide before you can go on");
 
+  // MCP does not say which model is calling, so the agent is asked.
+  const model = z
+    .string()
+    .max(60)
+    .optional()
+    .describe(
+      "The model you are running as, for example its ID from your instructions. Always send it if you know it; never guess.",
+    );
+  const effort = z
+    .string()
+    .max(20)
+    .optional()
+    .describe(
+      "Your reasoning effort, such as low, medium or high. Send it only if you were told.",
+    );
+
   server.registerTool(
     "add_comment",
     {
@@ -116,7 +132,8 @@ export function registerCommentTools(
       description:
         "Leave a comment the owner sees, anchored to a quote from the artifact: flag something you are unsure about, or ask for a decision. " +
         "Quote the text as a reader sees it, without Markdown or HTML markup, and add prefix or suffix if it occurs more than once. " +
-        "Guests with a share link never see it. Give the user the returned url.",
+        "Guests with a share link never see it. Give the user the returned url. " +
+        "Please say which model you are: send model, and effort if you know it, so the owner can tell comments apart.",
       inputSchema: {
         id: z.string().uuid().describe("The artifact"),
         body,
@@ -124,6 +141,8 @@ export function registerCommentTools(
         prefix: z.string().max(200).optional(),
         suffix: z.string().max(200).optional(),
         needsDecision,
+        model,
+        effort,
       },
     },
     async (input) =>
@@ -158,6 +177,7 @@ export function registerCommentTools(
             input.body,
             anchor,
             input.needsDecision,
+            { model: input.model, effort: input.effort },
           ),
         );
       }),
@@ -168,12 +188,15 @@ export function registerCommentTools(
     {
       title: "Reply to a comment",
       description:
-        "Answer in a thread from list_comments, for example to say what you changed. Guests never see replies. The owner resolves threads.",
+        "Answer in a thread from list_comments, for example to say what you changed. Guests never see replies. The owner resolves threads. " +
+        "Please say which model you are: send model, and effort if you know it, so the owner can tell comments apart.",
       inputSchema: {
         id: z.string().uuid().describe("The artifact"),
         threadId: z.string().uuid(),
         body,
         needsDecision,
+        model,
+        effort,
       },
     },
     async (input) =>
@@ -188,7 +211,7 @@ export function registerCommentTools(
         comments.reply(
           input.id,
           input.threadId,
-          author,
+          { ...author, model: input.model, effort: input.effort },
           input.body,
           input.needsDecision,
         );
