@@ -11,6 +11,7 @@ import {
   normalizeSearchText,
 } from "./search.js";
 import type { SqliteDatabase } from "./database.js";
+import type { Version } from "./anchoring.js";
 import type { AppConfig } from "./config.js";
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
@@ -267,6 +268,13 @@ function constraintError(error: unknown): boolean {
 }
 
 export class ArtifactRepository {
+  /** Called after a new revision is committed, however it was made. */
+  onRevision?: (
+    current: Version,
+    contents: Buffer,
+    previous: Version,
+  ) => Promise<void>;
+
   private readonly filesDirectory: string;
   private readonly temporaryDirectory: string;
 
@@ -577,6 +585,9 @@ export class ArtifactRepository {
     if (!current)
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
     const detected = await detectFile(file);
+    const previousText = this.database
+      .prepare("SELECT search_text AS text FROM artifacts WHERE id = ?")
+      .get(id)?.text as string | undefined;
     const reservationId = this.reserveStorage(file.contents.length);
     const storagePath = this.relativeStoragePath(id, detected.extension);
     let finalPath: string | undefined;
@@ -634,7 +645,18 @@ export class ArtifactRepository {
       if (finalPath) await fs.rm(finalPath, { force: true });
       throw error;
     }
-    return this.getArtifact(id)!;
+    const replaced = this.getArtifact(id)!;
+    try {
+      await this.onRevision?.(
+        { artifact: replaced, searchText: detected.searchText },
+        file.contents,
+        { artifact: current, searchText: previousText ?? "" },
+      );
+    } catch (error) {
+      // The revision is saved; its comments stay detached.
+      console.warn("Could not move comments to the new revision:", error);
+    }
+    return replaced;
   }
 
   async readArtifactFile(artifact: ArtifactRecord): Promise<Buffer> {

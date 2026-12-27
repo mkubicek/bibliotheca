@@ -15,12 +15,15 @@ import { createAdminApi } from "./admin-routes.js";
 import { createContentApp } from "./content-routes.js";
 import { createMcpRouter } from "./mcp.js";
 import { createAgentSignIn } from "./agent-sign-in.js";
+import { followRevision } from "./anchoring.js";
 import { ExecutorUploadService } from "./uploads.js";
 
 export async function createApplication(config: AppConfig) {
   const database = openDatabase(config.dataDirectory);
   const artifacts = new ArtifactRepository(database, config);
   await artifacts.initialize();
+  artifacts.onRevision = (current, contents, previous) =>
+    followRevision(database, artifacts, current, contents, previous);
   const sessions = new AdminSessionService(database, config);
   const sharing = new SharingService(database, config, artifacts);
   const comments = new CommentRepository(database, artifacts);
