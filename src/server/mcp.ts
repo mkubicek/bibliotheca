@@ -12,6 +12,7 @@ import { acceptedOrigins, serializeArtifact } from "./http.js";
 import type { ExecutorUploadService } from "./uploads.js";
 
 import type { CommentRepository } from "./sharing.js";
+import { registerCommentTools } from "./comment-tools.js";
 export interface McpDependencies {
   comments: CommentRepository;
   feedback?: boolean;
@@ -120,6 +121,7 @@ function createServer(dependencies: McpDependencies): McpServer {
       });
     },
   );
+  registerCommentTools(server, dependencies);
   if (dependencies.feedback)
     server.registerTool(
       "read_feedback",
