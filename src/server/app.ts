@@ -23,8 +23,8 @@ export async function createApplication(config: AppConfig) {
   const database = openDatabase(config.dataDirectory);
   const artifacts = new ArtifactRepository(database, config);
   await artifacts.initialize();
-  artifacts.onRevision = (artifact, contents) =>
-    followRevision(database, artifact, contents);
+  artifacts.onRevision = (current, contents, previous) =>
+    followRevision(database, artifacts, current, contents, previous);
   const sessions = new AdminSessionService(database, config);
   const sharing = new SharingService(database, config, artifacts);
   const comments = new ThreadedComments(database, artifacts);
