@@ -267,6 +267,9 @@ function constraintError(error: unknown): boolean {
 }
 
 export class ArtifactRepository {
+  /** Called after a new revision is committed, however it was made. */
+  onRevision?: (artifact: ArtifactRecord, contents: Buffer) => Promise<void>;
+
   private readonly filesDirectory: string;
   private readonly temporaryDirectory: string;
 
@@ -634,7 +637,14 @@ export class ArtifactRepository {
       if (finalPath) await fs.rm(finalPath, { force: true });
       throw error;
     }
-    return this.getArtifact(id)!;
+    const replaced = this.getArtifact(id)!;
+    try {
+      await this.onRevision?.(replaced, file.contents);
+    } catch (error) {
+      // The revision is saved; its comments stay detached.
+      console.warn("Could not move comments to the new revision:", error);
+    }
+    return replaced;
   }
 
   async readArtifactFile(artifact: ArtifactRecord): Promise<Buffer> {
