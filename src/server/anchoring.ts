@@ -33,8 +33,8 @@ export function placeQuote(
   const suffix = squeeze(target.suffix ?? "").slice(0, CONTEXT);
   const places = occurrences(squeezed, quote).filter(
     (at) =>
-      squeezed.slice(0, at).endsWith(prefix) &&
-      squeezed.slice(at + quote.length).startsWith(suffix),
+      squeezed.endsWith(prefix, at) &&
+      squeezed.startsWith(suffix, at + quote.length),
   );
   if (places.length !== 1) return places.length ? "ambiguous" : "missing";
   return quoteAt(text, origin, places[0], quote.length);
@@ -81,23 +81,35 @@ function quoteAt(
  * Whitespace is ignored, as the preview's annotation script does.
  */
 export function findQuote(text: string, target: Quote): Quote | null {
+  return quoteFinder(text)(target);
+}
+
+/** Reads the text once, however many quotes are then looked up in it. */
+function quoteFinder(text: string) {
   const { squeezed, origin } = squeezeWithOrigin(text);
-  const quote = squeeze(target.quote);
-  const prefix = squeeze(target.prefix).slice(-CONTEXT);
-  const suffix = squeeze(target.suffix).slice(0, CONTEXT);
-  let best = -1;
-  let places: number[] = [];
-  for (const at of occurrences(squeezed, quote)) {
-    const before = squeezed.slice(0, at);
-    const after = squeezed.slice(at + quote.length);
-    const score =
-      Number(prefix ? before.endsWith(prefix) : !before) +
-      Number(suffix ? after.startsWith(suffix) : !after);
-    if (score > best) [best, places] = [score, [at]];
-    else if (score === best) places.push(at);
-  }
-  if (places.length !== 1 || (best === 0 && quote.length < SHORT)) return null;
-  return quoteAt(text, origin, places[0], quote.length);
+  return (target: Quote): Quote | null => {
+    const quote = squeeze(target.quote);
+    const prefix = squeeze(target.prefix).slice(-CONTEXT);
+    const suffix = squeeze(target.suffix).slice(0, CONTEXT);
+    let best = -1;
+    let places: number[] = [];
+    for (const at of occurrences(squeezed, quote)) {
+      const after = at + quote.length;
+      // No context means the quote stood at that edge of the text.
+      const score =
+        Number(prefix ? squeezed.endsWith(prefix, at) : at === 0) +
+        Number(
+          suffix
+            ? squeezed.startsWith(suffix, after)
+            : after === squeezed.length,
+        );
+      if (score > best) [best, places] = [score, [at]];
+      else if (score === best) places.push(at);
+    }
+    if (places.length !== 1 || (best === 0 && quote.length < SHORT))
+      return null;
+    return quoteAt(text, origin, places[0], quote.length);
+  };
 }
 
 const entities: Record<string, string> = {
@@ -157,26 +169,27 @@ export async function followRevision(
       )
       .all(artifact.id) as unknown as Row[];
   // The owner's and guests' comments, and the threads agents started.
-  const tables = ["comments", "thread_entries"].map(
-    (table) => [table, select(table)] as const,
+  const rows = ["comments", "thread_entries"].flatMap((table) =>
+    select(table).map((row) => ({ table, row })),
   );
-  if (!tables.some(([, rows]) => rows.length)) return;
-  const text = await readableText(artifact.fileType, contents);
+  if (!rows.length) return;
+  const find = quoteFinder(await readableText(artifact.fileType, contents));
+  // Search first, so that the write lock covers only the writes.
+  const moves = rows.flatMap(({ table, row }) => {
+    const found = find({
+      quote: row.quote,
+      prefix: row.prefix ?? "",
+      suffix: row.suffix ?? "",
+    });
+    return found ? [{ table, id: row.id, ...found }] : [];
+  });
   database.transaction(() => {
-    for (const [table, rows] of tables) {
-      const move = database.prepare(
-        `UPDATE ${table} SET annotation_prefix = ?, annotation_suffix = ?,
-           annotation_version = ? WHERE id = ?`,
-      );
-      for (const row of rows) {
-        const found = findQuote(text, {
-          quote: row.quote,
-          prefix: row.prefix ?? "",
-          suffix: row.suffix ?? "",
-        });
-        if (found)
-          move.run(found.prefix, found.suffix, artifact.updatedAt, row.id);
-      }
-    }
+    for (const { table, id, prefix, suffix } of moves)
+      database
+        .prepare(
+          `UPDATE ${table} SET annotation_prefix = ?, annotation_suffix = ?,
+             annotation_version = ? WHERE id = ?`,
+        )
+        .run(prefix, suffix, artifact.updatedAt, id);
   })();
 }

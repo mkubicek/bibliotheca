@@ -189,3 +189,29 @@ it("leaves a guest's thread out for a token without the feedback permission", as
   const { comments: seen } = JSON.parse(result.content[0].text);
   expect(seen.map((c: Body) => c.body)).toEqual(["Is it firm?", "about mine"]);
 });
+
+it("tells the library what deleting a comment would take with it", async () => {
+  const { admin, artifact, comments, owner } = await library();
+  const listed = async () =>
+    (await admin.get(`/api/artifacts/${artifact.id}`).set("Host", adminHost))
+      .body.comments;
+  expect(await listed()).toMatchObject([{ id: owner.id, replies: 0 }]);
+  comments.reply(artifact.id, owner.id, { type: "owner" }, "Privately: no");
+  comments.reply(artifact.id, owner.id, { type: "owner" }, "Ask on Monday");
+  expect(await listed()).toMatchObject([{ id: owner.id, replies: 2 }]);
+});
+
+it("says when deleting a comment would drop an agent's question", async () => {
+  const { admin, artifact, comments, owner } = await library();
+  comments.reply(
+    artifact.id,
+    owner.id,
+    { type: "agent", name: "Agent" },
+    "Should I move it?",
+    true,
+  );
+  const { body } = await admin
+    .get(`/api/artifacts/${artifact.id}`)
+    .set("Host", adminHost);
+  expect(body.comments).toMatchObject([{ replies: 1, needsDecision: true }]);
+});

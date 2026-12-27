@@ -15,6 +15,11 @@ it("widens the file types without touching upstream's schema version or data", (
     );
     CREATE INDEX artifacts_type_idx ON artifacts(file_type);
     CREATE TABLE comments (id TEXT PRIMARY KEY);
+    CREATE TABLE admin_sessions (token_hash TEXT PRIMARY KEY);
+    CREATE TABLE content_sessions (token_hash TEXT, authorization_kind TEXT);
+    CREATE TABLE preview_grants (token_hash TEXT);
+    CREATE TABLE preview_render_grants (token_hash TEXT);
+    CREATE TABLE owner_annotation_grants (token_hash TEXT);
     CREATE TABLE shares (
       artifact_id TEXT REFERENCES artifacts(id) ON DELETE CASCADE
     );

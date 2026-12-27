@@ -9,6 +9,7 @@ const forkMigrations: Array<[string, (database: SqliteDatabase) => void]> = [
   ["any-document-type", allowAnyFileType],
   ["comment-threads", createThreadTables],
   ["comment-writers", createCommentWriters],
+  ["preview-owners", createPreviewOwners],
 ];
 
 export function applyForkMigrations(database: SqliteDatabase): void {
@@ -108,4 +109,30 @@ function createCommentWriters(database: SqliteDatabase): void {
   database.exec(`CREATE TABLE comment_writers (
     token_id TEXT PRIMARY KEY REFERENCES access_tokens(id) ON DELETE CASCADE
   )`);
+}
+
+/**
+ * Which library session each owner preview permission came from. Signing out,
+ * changing the password or expiry removes the session, and the permissions with it.
+ */
+function createPreviewOwners(database: SqliteDatabase): void {
+  database.exec(`
+    CREATE TABLE preview_owners (
+      token_hash TEXT PRIMARY KEY,
+      session_hash TEXT NOT NULL REFERENCES admin_sessions(token_hash) ON DELETE CASCADE
+    );
+    CREATE INDEX preview_owners_session_idx ON preview_owners(session_hash);
+    CREATE TRIGGER preview_ends_with_session AFTER DELETE ON preview_owners BEGIN
+      DELETE FROM preview_grants WHERE token_hash = OLD.token_hash;
+      DELETE FROM preview_render_grants WHERE token_hash = OLD.token_hash;
+      DELETE FROM owner_annotation_grants WHERE token_hash = OLD.token_hash;
+      DELETE FROM content_sessions
+        WHERE token_hash = OLD.token_hash AND authorization_kind = 'owner';
+    END;
+    -- Previews opened before this cannot be traced to a session.
+    DELETE FROM content_sessions WHERE authorization_kind = 'owner';
+    DELETE FROM preview_grants;
+    DELETE FROM preview_render_grants;
+    DELETE FROM owner_annotation_grants;
+  `);
 }
