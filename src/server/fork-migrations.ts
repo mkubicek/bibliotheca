@@ -8,6 +8,7 @@ import type { SqliteDatabase } from "./database.js";
 const forkMigrations: Array<[string, (database: SqliteDatabase) => void]> = [
   ["any-document-type", allowAnyFileType],
   ["comment-threads", createThreadTables],
+  ["comment-writers", createCommentWriters],
 ];
 
 export function applyForkMigrations(database: SqliteDatabase): void {
@@ -101,4 +102,10 @@ function createThreadTables(database: SqliteDatabase): void {
       DELETE FROM thread_state WHERE thread_id = OLD.id;
     END;
   `);
+}
+
+function createCommentWriters(database: SqliteDatabase): void {
+  database.exec(`CREATE TABLE comment_writers (
+    token_id TEXT PRIMARY KEY REFERENCES access_tokens(id) ON DELETE CASCADE
+  )`);
 }

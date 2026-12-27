@@ -20,11 +20,27 @@ export interface Quote {
 const squeeze = (value: string) => value.replace(/\s+/g, "");
 
 /**
- * Finds where a quote now is. Returns nothing when it is gone or could be in
- * more than one place: a highlight in the wrong place is worse than none.
- * Whitespace is ignored, as the preview's annotation script does.
+ * Finds the one place a quote supplied by an agent points at. Surrounding text,
+ * if given, has to match; without it the quote must appear only once.
  */
-export function findQuote(text: string, target: Quote): Quote | null {
+export function placeQuote(
+  text: string,
+  target: Partial<Quote> & { quote: string },
+): Quote | "missing" | "ambiguous" {
+  const { squeezed, origin } = squeezeWithOrigin(text);
+  const quote = squeeze(target.quote);
+  const prefix = squeeze(target.prefix ?? "").slice(-CONTEXT);
+  const suffix = squeeze(target.suffix ?? "").slice(0, CONTEXT);
+  const places = occurrences(squeezed, quote).filter(
+    (at) =>
+      squeezed.slice(0, at).endsWith(prefix) &&
+      squeezed.slice(at + quote.length).startsWith(suffix),
+  );
+  if (places.length !== 1) return places.length ? "ambiguous" : "missing";
+  return quoteAt(text, origin, places[0], quote.length);
+}
+
+function squeezeWithOrigin(text: string) {
   let squeezed = "";
   const origin: number[] = [];
   for (let index = 0; index < text.length; index += 1) {
@@ -32,17 +48,46 @@ export function findQuote(text: string, target: Quote): Quote | null {
     squeezed += text[index];
     origin.push(index);
   }
+  return { squeezed, origin };
+}
+
+function occurrences(text: string, quote: string) {
+  const places: number[] = [];
+  if (!quote) return places;
+  for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1))
+    places.push(at);
+  return places;
+}
+
+/** The stored form: the text as it stands, with what surrounds it. */
+function quoteAt(
+  text: string,
+  origin: number[],
+  at: number,
+  length: number,
+): Quote {
+  const start = origin[at];
+  const end = origin[at + length - 1] + 1;
+  return {
+    quote: text.slice(start, end),
+    prefix: text.slice(Math.max(0, start - STORED), start),
+    suffix: text.slice(end, end + STORED),
+  };
+}
+
+/**
+ * Finds where a quote now is. Returns nothing when it is gone or could be in
+ * more than one place: a highlight in the wrong place is worse than none.
+ * Whitespace is ignored, as the preview's annotation script does.
+ */
+export function findQuote(text: string, target: Quote): Quote | null {
+  const { squeezed, origin } = squeezeWithOrigin(text);
   const quote = squeeze(target.quote);
-  if (!quote) return null;
   const prefix = squeeze(target.prefix).slice(-CONTEXT);
   const suffix = squeeze(target.suffix).slice(0, CONTEXT);
   let best = -1;
   let places: number[] = [];
-  for (
-    let at = squeezed.indexOf(quote);
-    at >= 0;
-    at = squeezed.indexOf(quote, at + 1)
-  ) {
+  for (const at of occurrences(squeezed, quote)) {
     const before = squeezed.slice(0, at);
     const after = squeezed.slice(at + quote.length);
     const score =
@@ -52,13 +97,7 @@ export function findQuote(text: string, target: Quote): Quote | null {
     else if (score === best) places.push(at);
   }
   if (places.length !== 1 || (best === 0 && quote.length < SHORT)) return null;
-  const start = origin[places[0]];
-  const end = origin[places[0] + quote.length - 1] + 1;
-  return {
-    quote: text.slice(start, end),
-    prefix: text.slice(Math.max(0, start - STORED), start),
-    suffix: text.slice(end, end + STORED),
-  };
+  return quoteAt(text, origin, places[0], quote.length);
 }
 
 const entities: Record<string, string> = {

@@ -5,7 +5,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { z } from "zod/v4";
 import type { AppConfig } from "./config.js";
 import type { ArtifactRepository } from "./artifacts.js";
-import type { AdminSessionService } from "./auth.js";
+import type { AgentSessions } from "./agent-permissions.js";
 import { isDocument } from "./documents/formats.js";
 import { viewers } from "./documents/index.js";
 import { acceptedOrigins, serializeArtifact } from "./http.js";
@@ -16,10 +16,14 @@ import { registerCommentTools } from "./comment-tools.js";
 export interface McpDependencies {
   comments: ThreadedComments;
   feedback?: boolean;
+  commenter?: string;
   config: AppConfig;
   artifacts: ArtifactRepository;
   uploads: ExecutorUploadService;
-  sessions: Pick<AdminSessionService, "authenticateBearer" | "canReadFeedback">;
+  sessions: Pick<
+    AgentSessions,
+    "authenticateBearer" | "canReadFeedback" | "commenter"
+  >;
 }
 
 function result(value: unknown) {
@@ -446,6 +450,7 @@ export function createMcpRouter(dependencies: McpDependencies): express.Router {
       const server = createServer({
         ...dependencies,
         feedback: dependencies.sessions.canReadFeedback(response.locals.caller),
+        commenter: dependencies.sessions.commenter(response.locals.caller),
         uploads: dependencies.uploads.forCaller(response.locals.caller),
       });
       const transport = new StreamableHTTPServerTransport({

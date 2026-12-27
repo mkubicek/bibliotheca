@@ -17,6 +17,8 @@ export interface Author {
   name?: string;
 }
 
+const ENTRY_LIMIT = 500;
+
 interface EntryRow {
   id: string;
   artifact_id: string;
@@ -99,12 +101,36 @@ export class ThreadedComments extends CommentRepository {
   }
 
   /** Adds to a thread. The owner answering settles what was asked. */
-  reply(artifactId: string, threadId: string, author: Author, body: string) {
+  reply(
+    artifactId: string,
+    threadId: string,
+    author: Author,
+    body: string,
+    needsDecision = false,
+  ): string {
     this.requireThread(artifactId, threadId);
+    const id = randomUUID();
     this.store.transaction(() => {
-      this.insert(randomUUID(), artifactId, threadId, author, body);
-      if (author.type === "owner") this.setState(artifactId, threadId, false);
+      this.insert(id, artifactId, threadId, author, body);
+      if (author.type === "owner" || needsDecision)
+        this.setState(artifactId, threadId, needsDecision);
     })();
+    return id;
+  }
+
+  /** Open threads in which an agent is waiting for the owner. */
+  decisions() {
+    return this.store
+      .prepare(
+        `SELECT s.artifact_id AS artifactId, a.title AS artifactTitle,
+           s.thread_id AS threadId,
+           (SELECT body FROM thread_entries WHERE thread_id = s.thread_id
+              AND author = 'agent' ORDER BY created_at DESC LIMIT 1) AS question
+         FROM thread_state s JOIN artifacts a ON a.id = s.artifact_id
+         WHERE s.needs_decision = 1 AND s.resolved_at IS NULL
+         ORDER BY a.updated_at DESC`,
+      )
+      .all();
   }
 
   resolve(artifactId: string, threadId: string, resolved: boolean) {
@@ -137,6 +163,18 @@ export class ThreadedComments extends CommentRepository {
       throw new ArtifactError(
         "invalid_comment",
         "Comment must be between 1 and 5000 characters",
+      );
+    // A runaway agent must not be able to fill the database.
+    const { total } = this.store
+      .prepare(
+        "SELECT COUNT(*) AS total FROM thread_entries WHERE artifact_id = ?",
+      )
+      .get(artifactId)!;
+    if (author.type === "agent" && Number(total) >= ENTRY_LIMIT)
+      throw new ArtifactError(
+        "comment_limit",
+        "This artifact has too many comments; delete some first",
+        409,
       );
     const version = this.library.getArtifact(artifactId)!.updatedAt;
     this.store

@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod/v4";
+import { placeQuote, readableText } from "./anchoring.js";
 import type { ArtifactRepository } from "./artifacts.js";
 import type { AppConfig } from "./config.js";
 import type { ThreadComment, ThreadedComments } from "./threads.js";
@@ -13,12 +14,24 @@ interface Dependencies {
   comments: ThreadedComments;
   /** May this caller read what guests wrote? */
   feedback?: boolean;
+  /** Set if this caller may write comments: the name to sign them with. */
+  commenter?: string;
+}
+
+function reply(value: unknown) {
+  return {
+    content: [{ type: "text" as const, text: JSON.stringify(value) }],
+  };
+}
+
+function refuse(code: string, message: string) {
+  return { isError: true, ...reply({ error: { code, message } }) };
 }
 
 /** MCP tools through which an agent takes part in an artifact's comments. */
 export function registerCommentTools(
   server: McpServer,
-  { config, artifacts, comments, feedback }: Dependencies,
+  { config, artifacts, comments, feedback, commenter }: Dependencies,
 ): void {
   server.registerTool(
     "list_comments",
@@ -46,20 +59,7 @@ export function registerCommentTools(
         ? [artifacts.getArtifact(id)].filter((artifact) => artifact !== null)
         : artifacts.listArtifacts();
       if (id && !selected.length)
-        return {
-          isError: true,
-          content: [
-            {
-              type: "text" as const,
-              text: JSON.stringify({
-                error: {
-                  code: "artifact_not_found",
-                  message: "Artifact not found",
-                },
-              }),
-            },
-          ],
-        };
+        return refuse("artifact_not_found", "Artifact not found");
       // Without the permission, a thread a guest started is left out whole:
       // replies in it could repeat what the guest wrote.
       const visible = (all: ThreadComment[]) => {
@@ -82,17 +82,117 @@ export function registerCommentTools(
           })),
         )
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-      return {
-        content: [
-          {
-            type: "text" as const,
-            text: JSON.stringify({
-              comments: found.slice(-LIMIT),
-              truncated: found.length > LIMIT,
-            }),
-          },
-        ],
-      };
+      return reply({
+        comments: found.slice(-LIMIT),
+        truncated: found.length > LIMIT,
+      });
     },
+  );
+  if (commenter === undefined) return;
+  const author = { type: "agent" as const, name: commenter };
+  const link = (artifactId: string, commentId: string) =>
+    reply({
+      id: commentId,
+      url: `${config.adminOrigin.origin}/?view=${artifactId}&comment=${commentId}`,
+    });
+  async function guarded<T>(work: () => Promise<T>) {
+    try {
+      return await work();
+    } catch (error) {
+      const { code, message } = error as { code?: string; message?: string };
+      return refuse(code ?? "comment_failed", message ?? "Comment failed");
+    }
+  }
+  const body = z.string().min(1).max(5000);
+  const needsDecision = z
+    .boolean()
+    .optional()
+    .describe("The owner has to decide before you can go on");
+
+  server.registerTool(
+    "add_comment",
+    {
+      title: "Comment on an artifact",
+      description:
+        "Leave a comment the owner sees, anchored to a quote from the artifact: flag something you are unsure about, or ask for a decision. " +
+        "Quote the text as a reader sees it, without Markdown or HTML markup, and add prefix or suffix if it occurs more than once. " +
+        "Guests with a share link never see it. Give the user the returned url.",
+      inputSchema: {
+        id: z.string().uuid().describe("The artifact"),
+        body,
+        quote: z.string().min(1).max(2000).optional(),
+        prefix: z.string().max(200).optional(),
+        suffix: z.string().max(200).optional(),
+        needsDecision,
+      },
+    },
+    async (input) =>
+      guarded(async () => {
+        const artifact = artifacts.getArtifact(input.id);
+        if (!artifact)
+          return refuse("artifact_not_found", "Artifact not found");
+        let anchor;
+        if (input.quote !== undefined) {
+          const text = await readableText(
+            artifact.fileType,
+            await artifacts.readArtifactFile(artifact),
+          );
+          const placed = placeQuote(text, { ...input, quote: input.quote });
+          if (placed === "missing")
+            return refuse(
+              "quote_not_found",
+              "The current version does not contain that text as a reader sees it",
+            );
+          if (placed === "ambiguous")
+            return refuse(
+              "ambiguous_quote",
+              "That text occurs more than once; add prefix or suffix",
+            );
+          anchor = placed;
+        }
+        return link(
+          artifact.id,
+          comments.start(
+            artifact.id,
+            commenter,
+            input.body,
+            anchor,
+            input.needsDecision,
+          ),
+        );
+      }),
+  );
+
+  server.registerTool(
+    "reply_to_comment",
+    {
+      title: "Reply to a comment",
+      description:
+        "Answer in a thread from list_comments, for example to say what you changed. Guests never see replies. The owner resolves threads.",
+      inputSchema: {
+        id: z.string().uuid().describe("The artifact"),
+        threadId: z.string().uuid(),
+        body,
+        needsDecision,
+      },
+    },
+    async (input) =>
+      guarded(async () => {
+        const root = artifacts.getArtifact(input.id)
+          ? comments
+              .threads(input.id)
+              .find((comment) => comment.id === input.threadId)
+          : undefined;
+        if (!root || (root.authorType === "guest" && !feedback))
+          return refuse("comment_not_found", "Comment not found");
+        comments.reply(
+          input.id,
+          input.threadId,
+          author,
+          input.body,
+          input.needsDecision,
+        );
+        return link(input.id, input.threadId);
+      }),
   );
 }

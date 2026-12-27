@@ -53,6 +53,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Decisions } from "@/components/Decisions";
 import { Select } from "@/components/ui/select";
 import {
   Dialog,
@@ -963,7 +964,7 @@ function SettingsDialog({
   );
   const [error, setError] = useState("");
   const [tokens, setTokens] = useState<
-    { id: string; name: string; feedback: number }[]
+    { id: string; name: string; feedback: number; write?: number }[]
   >([]);
   const [busy, setBusy] = useState(false);
   const refresh = useCallback(async () => {
@@ -995,6 +996,8 @@ function SettingsDialog({
             action === "tokens"
               ? new FormData(form).has("feedback")
               : undefined,
+          write:
+            action === "tokens" ? new FormData(form).has("write") : undefined,
         }),
       });
       if (action === "password") {
@@ -1167,6 +1170,7 @@ function SettingsDialog({
                   <span className="truncate">
                     {t.name}
                     {t.feedback ? " · Guest feedback" : ""}
+                    {t.write ? " · Writes comments" : ""}
                   </span>
                   <Button
                     variant="outline"
@@ -1192,6 +1196,9 @@ function SettingsDialog({
                 <label>
                   <input name="feedback" type="checkbox" /> Allow reading guest
                   feedback
+                </label>
+                <label>
+                  <input name="write" type="checkbox" /> Allow writing comments
                 </label>
                 <Button disabled={busy}>Create token</Button>
               </form>
@@ -1736,6 +1743,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
         </div>
       </header>
       <div className="mx-auto max-w-[1400px] space-y-3 px-3 py-4 sm:px-6 sm:py-5">
+        {!offline && <Decisions key={previewArtifact?.id} api={api} />}
         {notice && (
           <div
             role="alert"

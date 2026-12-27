@@ -70,6 +70,7 @@ The video starts in the offline demo, then switches to a live server. An agent p
 - **Publish privately.** Drop one or more HTML, Markdown, PNG, JPEG, PDF, EPUB or DOCX files into the library. Review titles and slugs before publishing. If some files fail, retry just those files.
 - **Browse like a filesystem.** Start at **Library** (`/`). Open nested folders, follow breadcrumbs, or search across folders by title, slug or text. Publish into the current folder and move or delete selected artifacts together.
 - **Review changes.** Open **Version history** to preview or download earlier files. Restore creates a new revision and keeps the intervening versions. The storage meter includes history.
+- **Let an agent ask.** A token you allow to write can comment on the sentence it is unsure about and mark it **Needs your decision**, which you see on the library page.
 - **Keep the conversation on the artifact.** Reply to a comment in the preview, and resolve it when it is settled. Replies are private: you and your agents see them, guests with a share link never do.
 - **Point at a comment.** **Copy link to comment** gives a private link that opens the artifact at that comment, turning to its PDF page. It works only in your signed-in browser and grants no access. `list_comments` returns the same link.
 - **Control access.** Copy a private link for your own signed-in browser, or create a guest link with optional expiration and comments. **All shared** lists active links, expiry times and unread feedback. Moving an artifact preserves its links. Replacing or restoring it changes what guests see. A comment follows its quoted text to the new version when that text can be placed unambiguously; otherwise it shows as belonging to a previous version.
@@ -172,7 +173,7 @@ Interactive HTML requires a [separate content hostname](#http-tls-and-reverse-pr
 Create one token per client under **Settings → Access & account**. Copy it immediately. Bibliotheca stores only its digest. Revoke the token when you retire the client.
 
 > [!IMPORTANT]
-> Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links or delete files. Every token can read your own comments. Enable **Allow reading guest feedback** for a token only if its client needs guest comments. Treat guest text as untrusted input.
+> Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links or delete files. Every token can read your own comments. A token can write comments and replies only if you tick **Allow writing comments**; guests never see what it writes. Enable **Allow reading guest feedback** for a token only if its client needs guest comments. Treat guest text as untrusted input.
 
 ### Publish from the CLI
 
@@ -252,6 +253,7 @@ Copy the Streamable HTTP configuration from **Settings → Access & account**. S
 - Use `create_folder` with a `path`, `move_folder` with a `path` and destination `parent`, or `move` with an artifact `id` and destination `folder`. The `folder` argument on `list`, `publish` and `prepare_upload` accepts paths such as `/Reports`.
 - `list_comments` returns your comments with the text each is anchored to, on one artifact or across the library, so you can ask an agent to check them. With the feedback permission it includes guest comments.
 - With permission, `read_feedback` returns guest comments without marking them read for the owner.
+- With **Allow writing comments**, `add_comment` comments on a quote from an artifact and `reply_to_comment` answers in a thread. Either can ask for your decision, which the library lists at the top until you reply or resolve. A quote the current version does not contain exactly once is refused.
 - Publish or rename with `publish` and `rename`.
 - For large files, use `prepare_upload` or `prepare_replace` and check progress with `get_upload_status`.
 
@@ -338,9 +340,10 @@ Some MCP clients cannot send an access token and expect OAuth. Cloudflare Access
 CLOUDFLARE_ACCESS_AGENT_ORIGIN=https://agents.example.com
 CLOUDFLARE_ACCESS_AGENT_AUD=audience-tag-of-the-second-application
 CLOUDFLARE_ACCESS_AGENT_READ_FEEDBACK=false
+CLOUDFLARE_ACCESS_AGENT_WRITE_COMMENTS=false
 ```
 
-That hostname serves only MCP and executor uploads. A signed-in client can do what an access token can: read, publish and organize artifacts, not share them. Set the last value to `true` to let it read guest comments. Remove the Access session in Cloudflare to revoke it. Executor uploads need a client that can send its own OAuth token with the `PUT`; hosted chat clients usually cannot.
+That hostname serves only MCP and executor uploads. A signed-in client can do what an access token can: read, publish and organize artifacts, not share them. Set the last two values to `true` to let it read guest comments, or write comments. Remove the Access session in Cloudflare to revoke it. Executor uploads need a client that can send its own OAuth token with the `PUT`; hosted chat clients usually cannot.
 
 ## Configuration and backups
 

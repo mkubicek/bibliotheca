@@ -32,7 +32,7 @@ export function createAgentSignIn({
 }: Dependencies) {
   const signIn = config.accessSignIn;
   if (!signIn?.agents) return undefined;
-  const { origin, audience, readFeedback } = signIn.agents;
+  const { origin, audience, readFeedback, writeComments } = signIn.agents;
   const verify = createAccessVerifier({ ...signIn, audience });
   // Upload links have to point back here, where this caller can sign in.
   const uploads = new ExecutorUploadService(
@@ -74,6 +74,7 @@ export function createAgentSignIn({
       sessions: {
         authenticateBearer: () => CALLER,
         canReadFeedback: () => readFeedback,
+        commenter: () => (writeComments ? "Agent (OAuth)" : undefined),
       },
     }),
   );
