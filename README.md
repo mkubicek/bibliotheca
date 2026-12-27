@@ -76,7 +76,7 @@ The current revision opens in the owner preview and guest link. Downloads always
 
 | Format | Preview                                  | Text annotations                 |
 | ------ | ---------------------------------------- | -------------------------------- |
-| PDF    | Local PDF.js canvas with page controls   | No                               |
+| PDF    | PDF.js pages with selectable text        | Yes, page by page                |
 | EPUB   | Reflowed XHTML chapters in reading order | With a separate content hostname |
 | DOCX   | Reflowed main document paragraphs        | With a separate content hostname |
 
