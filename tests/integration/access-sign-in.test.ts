@@ -183,3 +183,44 @@ it("points the owner to the Access logout when signing out", async () => {
   expect(signOut.body).toEqual({ signOutUrl: "/cdn-cgi/access/logout" });
   await browser.get("/api/artifacts").set("Host", adminHost).expect(401);
 });
+
+async function signedInByPassword() {
+  vi.stubGlobal("fetch", async () => {
+    throw new TypeError("offline");
+  });
+  const setup = await setupApplication({ accessSignIn });
+  const change = (path: string) =>
+    setup.admin
+      .post(path)
+      .set("Host", adminHost)
+      .set("Origin", adminOrigin)
+      .set("X-CSRF-Token", setup.csrfToken);
+  return { ...setup, change };
+}
+
+const passwordChange = {
+  current: "correct-password",
+  password: "a-new-long-password",
+};
+
+it.each(["/api/logout", "/api/password"])(
+  "%s ends the Access session even while the keys cannot be fetched",
+  async (path) => {
+    const { change } = await signedInByPassword();
+    const response = await change(path)
+      .set(header, await assertion())
+      .send(path === "/api/password" ? passwordChange : {});
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ signOutUrl: "/cdn-cgi/access/logout" });
+  },
+);
+
+it.each(["/api/logout", "/api/password"])(
+  "%s answers as before when the request did not come through Access",
+  async (path) => {
+    const { change } = await signedInByPassword();
+    await change(path)
+      .send(path === "/api/password" ? passwordChange : {})
+      .expect(204);
+  },
+);
