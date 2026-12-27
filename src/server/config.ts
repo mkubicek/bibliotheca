@@ -1,4 +1,5 @@
 import path from "node:path";
+import type { AccessSignIn } from "./access.js";
 import fs from "node:fs";
 import { randomBytes, createHash } from "node:crypto";
 
@@ -16,6 +17,7 @@ export interface AppConfig {
   shareSessionTtlSeconds: number;
   cookieSecure: boolean;
   trustProxy: boolean;
+  accessSignIn?: AccessSignIn;
 }
 
 function positiveInteger(name: string, fallback: number): number {
@@ -68,6 +70,23 @@ function loadKey(directory: string, configured?: string) {
   return key;
 }
 
+function accessSignIn(): AccessSignIn | undefined {
+  const [team, audience, ownerEmail] = [
+    "CLOUDFLARE_ACCESS_TEAM_DOMAIN",
+    "CLOUDFLARE_ACCESS_AUD",
+    "CLOUDFLARE_ACCESS_OWNER_EMAIL",
+  ].map((name) => process.env[name]?.trim() ?? "");
+  if (!team && !audience && !ownerEmail) return undefined;
+  if (!team || !audience || !ownerEmail)
+    throw new Error(
+      "Set CLOUDFLARE_ACCESS_TEAM_DOMAIN, CLOUDFLARE_ACCESS_AUD and CLOUDFLARE_ACCESS_OWNER_EMAIL together",
+    );
+  const teamDomain = origin(team);
+  if (teamDomain.protocol !== "https:")
+    throw new Error("CLOUDFLARE_ACCESS_TEAM_DOMAIN must use HTTPS");
+  return { teamDomain, audience, ownerEmail };
+}
+
 export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
   const port = overrides.port ?? positiveInteger("PORT", 3000);
   const dataDirectory =
@@ -106,6 +125,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     encryptionKey:
       overrides.encryptionKey ??
       loadKey(dataDirectory, process.env.SHARE_TOKEN_ENCRYPTION_KEY),
+    accessSignIn: accessSignIn(),
     uploadLimitBytes: positiveInteger("UPLOAD_LIMIT_BYTES", 25 * 1024 * 1024),
     storageLimitBytes: positiveInteger(
       "STORAGE_LIMIT_BYTES",

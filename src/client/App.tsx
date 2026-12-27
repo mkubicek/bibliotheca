@@ -983,7 +983,10 @@ function SettingsDialog({
         }),
       });
       if (action === "password") {
-        window.location.reload();
+        const signOutUrl = (result as { signOutUrl?: string } | undefined)
+          ?.signOutUrl;
+        if (signOutUrl) window.location.assign(signOutUrl);
+        else window.location.reload();
         return;
       }
       setConfiguration(result as McpConfiguration);
@@ -2181,7 +2184,12 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
         readOnly={!!offline}
         signOut={async () => {
           if (offline) return offline.signOut();
-          await api("/api/logout", { method: "POST" });
+          const result = (await api("/api/logout", { method: "POST" })) as
+            { signOutUrl?: string } | undefined;
+          if (result?.signOutUrl) {
+            window.location.assign(result.signOutUrl);
+            return;
+          }
           setSettingsOpen(false);
           setAuth("guest");
         }}

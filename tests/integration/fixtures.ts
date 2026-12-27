@@ -11,7 +11,7 @@ export const contentHost = "content.localhost:3000";
 export const adminOrigin = `http://${adminHost}`;
 export const contentOrigin = `http://${contentHost}`;
 
-export async function setupApplication() {
+export async function setupApplication(overrides: Partial<AppConfig> = {}) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "artifact-app-"));
   const config: AppConfig = {
     port: 3000,
@@ -27,6 +27,7 @@ export async function setupApplication() {
     shareSessionTtlSeconds: 3600,
     cookieSecure: false,
     trustProxy: false,
+    ...overrides,
   };
   onTestFinished(async () => {
     await fs.rm(directory, { recursive: true, force: true });

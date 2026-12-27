@@ -4,6 +4,7 @@
 > **Changelog of this fork** (changes from upstream [`a0e583f`](https://github.com/iosifache/bibliotheca/commit/a0e583f), one line per pull request, newest last)
 >
 > - **See at a glance that this is a fork and what differs.** This section, and a fixed shape for pull requests. [PR #1](https://github.com/mkubicek/bibliotheca/pull/1) · Upstream: not suitable
+> - **Sign in once behind Cloudflare Access.** The library accepts the Access sign-in, so you no longer enter its password on top of it. [PR #2](https://github.com/mkubicek/bibliotheca/pull/2) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -282,6 +283,22 @@ server {
 ```
 
 </details>
+
+### Sign in with Cloudflare Access
+
+If [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/) already protects the library hostname, Bibliotheca can accept that sign-in so you do not enter the password as well.
+
+```dotenv
+CLOUDFLARE_ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com
+CLOUDFLARE_ACCESS_AUD=application-audience-tag
+CLOUDFLARE_ACCESS_OWNER_EMAIL=you@example.com
+```
+
+The audience tag is shown in the Access application's settings. Bibliotheca checks the signature, audience and expiry of the Access token and requires your email address, so it needs outbound HTTPS to the team domain to fetch the signing keys. **Anyone who can sign in to Access as that address owns the library.** Access sign-in applies to the web library only; CLI and MCP clients keep using access tokens, and the password keeps working.
+
+Signing out or changing the password also ends the Access session of that browser. Other devices keep theirs and are signed in again from it, so revoke those sessions in Cloudflare Zero Trust.
+
+Keep the content hostname for previews and guest links outside Access, so guests can open a link without signing in. With a single hostname (no `CONTENT_ORIGIN`), guest links are on the library hostname and Access asks guests to sign in too.
 
 ## Configuration and backups
 

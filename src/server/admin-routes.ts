@@ -1,4 +1,5 @@
 import { renderMarkdown } from "./markdown.js";
+import { createAccessVerifier } from "./access.js";
 import express, {
   type NextFunction,
   type Request,
@@ -156,6 +157,39 @@ export function createAdminApi(
     },
   );
 
+  const verifyAccess =
+    config.accessSignIn && createAccessVerifier(config.accessSignIn);
+  const accessOwner = async (request: Request) =>
+    verifyAccess ? verifyAccess(request.get("cf-access-jwt-assertion")) : false;
+
+  // The page asks for its session first. An owner whom Access has already
+  // signed in gets one here; everything after it works as with a password.
+  router.get("/session", async (request, response, next) => {
+    if (
+      sessions.authenticate(
+        request.cookies?.[adminCookieName] as string | undefined,
+      ) ||
+      !(await accessOwner(request))
+    ) {
+      next();
+      return;
+    }
+    const session = sessions.create();
+    response.cookie(adminCookieName, session.sessionToken, cookieOptions);
+    response.json({
+      csrfToken: session.csrfToken,
+      expiresAt: session.expiresAt,
+    });
+  });
+
+  // Without ending the Access session too, the next page load signs back in.
+  // Ending one needs no proof, so this works while the keys cannot be fetched.
+  const answerSignedOut = (request: Request, response: Response) => {
+    if (verifyAccess && request.get("cf-access-jwt-assertion"))
+      response.json({ signOutUrl: "/cdn-cgi/access/logout" });
+    else response.status(204).end();
+  };
+
   router.use((request: Request, response: Response, next: NextFunction) => {
     const session = sessions.authenticate(
       request.cookies?.[adminCookieName] as string | undefined,
@@ -252,13 +286,13 @@ export function createAdminApi(
     }
     sessions.changePassword(input.password);
     response.clearCookie(adminCookieName, cookieOptions);
-    response.status(204).end();
+    answerSignedOut(request, response);
   });
 
   router.post("/logout", (request, response) => {
     sessions.destroy(request.cookies?.[adminCookieName] as string | undefined);
     response.clearCookie(adminCookieName, cookieOptions);
-    response.status(204).end();
+    answerSignedOut(request, response);
   });
 
   router.get("/artifacts", (request, response) => {
