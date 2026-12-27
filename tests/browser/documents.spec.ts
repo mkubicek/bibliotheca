@@ -70,6 +70,14 @@ test("pdf text can be annotated, and the highlight follows its page", async ({
   await expect(shared.locator("mark")).toHaveCount(0);
   await shared.getByRole("button", { name: "Next" }).click();
   await expect(shared.locator("mark")).toHaveText("Costs grew as well");
+
+  // A narrower frame redraws the page to fit, highlight included.
+  await guest.setViewportSize({ width: 360, height: 640 });
+  await expect
+    .poll(async () => (await shared.locator("#sheet").boundingBox())!.width)
+    .toBeLessThanOrEqual(360);
+  await expect(shared.locator("output")).toHaveText("2 / 2");
+  await expect(shared.locator("mark")).toHaveText("Costs grew as well");
 });
 
 test("a quote is found across different line breaks", async ({

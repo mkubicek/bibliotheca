@@ -28,15 +28,19 @@ async function start() {
   });
   const pdf = await task.promise;
   let current = 1;
+  let busy = false;
+  let width = 0;
   async function show(pageNumber: number) {
+    busy = true;
     prev.disabled = next.disabled = true;
+    width = document.documentElement.clientWidth;
     try {
       const page = await pdf.getPage(pageNumber);
       const base = page.getViewport({ scale: 1 });
       // Drawn at the size shown, so the selectable text lines up with it.
       const scale = Math.min(
         2,
-        Math.max(1, document.documentElement.clientWidth - 24) / base.width,
+        Math.max(1, width - 24) / base.width,
         4096 / Math.max(base.width, base.height),
       );
       const viewport = page.getViewport({ scale });
@@ -60,19 +64,31 @@ async function start() {
       }).render();
       document.dispatchEvent(new Event("bibliotheca:rendered"));
       page.cleanup();
+      if (current !== pageNumber) scrollTo(0, 0);
       current = pageNumber;
       message.hidden = true;
       status.textContent = current + " / " + pdf.numPages;
-      scrollTo(0, 0);
     } catch {
       failed();
     } finally {
+      busy = false;
       prev.disabled = current <= 1;
       next.disabled = current >= pdf.numPages;
     }
   }
   prev.onclick = () => show(current - 1);
   next.onclick = () => show(current + 1);
+  let redraw = 0;
+  function fit() {
+    clearTimeout(redraw);
+    redraw = window.setTimeout(() => {
+      if (busy) fit();
+      else if (document.documentElement.clientWidth !== width) show(current);
+    }, 150);
+  }
+  addEventListener("resize", fit);
   await show(1);
+  // The frame may have been resized while the first page was drawing.
+  fit();
 }
 start().catch(failed);
