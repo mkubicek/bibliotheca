@@ -101,6 +101,7 @@ export async function setupApplication(overrides: Partial<AppConfig> = {}) {
   }
 
   return {
+    config,
     application,
     admin,
     csrfToken,

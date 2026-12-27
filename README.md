@@ -350,9 +350,15 @@ That hostname serves only MCP and executor uploads. A signed-in client can do wh
 
 [.env.example](.env.example) lists quotas and session durations. Defaults are 25 MiB per file and 1 GiB total, including revisions. If you change `HOST_PORT`, update the origin too. Enable `TRUST_PROXY` only behind a trusted proxy that overwrites forwarding headers.
 
-- **Back up** — Stop the server and copy the entire data directory (mounted at `/data` in Compose). Keep SQLite, files and `share.key` together. Protect the backup like a credential.
-- **Restore** — Copy the backup into an empty volume with the same ownership. Start the matching version and verify a file and a share link.
+- **Back up** — `bibliotheca backup /backups/2026-01-31` copies the database, every file and revision, and `share.key` into a new directory. The server can keep running. Pass `--data-dir` if the library is not in `./data`. Protect the backup like a credential, and copy it off the machine.
+- **Restore** — Stop the server, copy a backup into an empty volume or data directory with the same ownership, start the matching version and verify a file and a share link.
 - **Upgrade** — Back up first and reuse the volume and origins. Existing folders move under `/` and unfiled artifacts appear at the root. Legacy folder names containing `/` use `∕` instead. The reserved names `.` and `..` become `Folder`, with a suffix for collisions. To roll back, restore the pre-upgrade backup with the previous executable.
+
+With Compose, mount a directory the container user (UID 1000) can write to:
+
+```sh
+docker compose run --rm -v "$PWD/backups:/backups" bibliotheca node dist/server/index.js backup "/backups/$(date +%F)"
+```
 
 <details>
 <summary>Migrating from environment-based credentials</summary>

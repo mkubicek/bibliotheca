@@ -3,11 +3,13 @@ import { parseArgs } from "node:util";
 import { createHash, randomUUID } from "node:crypto";
 import { basename, parse } from "node:path";
 import { readFile, writeFile } from "node:fs/promises";
+import { backupLibrary } from "./backup.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 const help = `Bibliotheca ${project.version}
   serve [--port 3000] [--host 127.0.0.1] [--data-dir ./data]
+  backup DIRECTORY [--data-dir ./data]
   list [--search TEXT] [--folder PATH]
   ls [PATH]
   mkdir PATH
@@ -57,6 +59,22 @@ export async function cli(args: string[]) {
     if (values.port) process.env.PORT = values.port;
     if (values["data-dir"]) process.env.DATA_DIR = values["data-dir"];
     return values.host || process.env.HOST || "127.0.0.1";
+  }
+  // Reads the data directory itself, so it needs no token and no server.
+  if (command === "backup" && params.length === 1) {
+    const { files, bytes, key } = await backupLibrary(
+      values["data-dir"] || process.env.DATA_DIR || "data",
+      params[0],
+    );
+    console.log(
+      `Backed up ${files} files (${bytes} bytes) and the database to ${params[0]}`,
+    );
+    console.log(
+      key
+        ? "It includes share.key: protect it like a credential."
+        : "No share.key here: keep your SHARE_TOKEN_ENCRYPTION_KEY with this backup.",
+    );
+    return;
   }
   const arity: Record<string, number> = {
     publish: 1,
