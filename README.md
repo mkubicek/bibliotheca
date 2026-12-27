@@ -296,7 +296,7 @@ CLOUDFLARE_ACCESS_OWNER_EMAIL=you@example.com
 
 The audience tag is shown in the Access application's settings. Bibliotheca checks the signature, audience and expiry of the Access token and requires your email address, so it needs outbound HTTPS to the team domain to fetch the signing keys. **Anyone who can sign in to Access as that address owns the library.** Access sign-in applies to the web library only; CLI and MCP clients keep using access tokens, and the password keeps working.
 
-Keep the content hostname for previews and guest links outside Access.
+Keep the content hostname for previews and guest links outside Access, so guests can open a link without signing in. With a single hostname (no `CONTENT_ORIGIN`), guest links are on the library hostname and Access asks guests to sign in too.
 
 ## Configuration and backups
 
