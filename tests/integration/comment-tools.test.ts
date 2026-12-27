@@ -60,6 +60,7 @@ it("gives any token the owner's comments and their quoted text, never guests'", 
     artifactId: setup.artifact.id,
     artifactTitle: "Interactive chart",
     annotation: { quote: "Run", detached: false },
+    url: `${adminOrigin}/?view=${setup.artifact.id}&comment=${everywhere.comments[0].id}`,
   });
   const one = await call(setup, "valid-mcp-token", { id: setup.artifact.id });
   expect(one.comments).toEqual(everywhere.comments);

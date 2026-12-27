@@ -9,6 +9,7 @@
 > - **Publish and review PDF, EPUB and DOCX.** They open in the browser, can be searched by their text and read by agents; EPUB and DOCX can be annotated. [PR #4](https://github.com/mkubicek/bibliotheca/pull/4) · Upstream: not proposed
 > - **Annotate PDFs.** Select text on a page and comment on it, as with other documents. [PR #5](https://github.com/mkubicek/bibliotheca/pull/5) · Upstream: not proposed
 > - **Ask an agent to check your comments.** Agents can read what you wrote and what it refers to, so you no longer copy it into the chat. [PR #6](https://github.com/mkubicek/bibliotheca/pull/6) · Upstream: not proposed
+> - **Jump straight to one comment.** A private link opens the artifact at that comment, so an agent or you can point at it. [PR #7](https://github.com/mkubicek/bibliotheca/pull/7) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -67,6 +68,7 @@ The video starts in the offline demo, then switches to a live server. An agent p
 - **Publish privately.** Drop one or more HTML, Markdown, PNG, JPEG, PDF, EPUB or DOCX files into the library. Review titles and slugs before publishing. If some files fail, retry just those files.
 - **Browse like a filesystem.** Start at **Library** (`/`). Open nested folders, follow breadcrumbs, or search across folders by title, slug or text. Publish into the current folder and move or delete selected artifacts together.
 - **Review changes.** Open **Version history** to preview or download earlier files. Restore creates a new revision and keeps the intervening versions. The storage meter includes history.
+- **Point at a comment.** **Copy link to comment** gives a private link that opens the artifact at that comment, turning to its PDF page. It works only in your signed-in browser and grants no access. `list_comments` returns the same link.
 - **Control access.** Copy a private link for your own signed-in browser, or create a guest link with optional expiration and comments. **All shared** lists active links, expiry times and unread feedback. Moving an artifact preserves its links. Replacing or restoring it changes what guests see.
 - **Read on any screen.** Choose **System**, **Light** or **Dark** in **Settings → Appearance**. Your browser remembers the choice. Guest links follow the guest’s system theme. HTML runs in a sandbox, Markdown escapes raw HTML, and the current document opens inline. A separate content hostname enables interactive HTML and text annotations. Historical previews disable scripts.
 

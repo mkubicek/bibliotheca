@@ -4,7 +4,8 @@
  *
  * A viewer can narrow the annotatable text with `data-annotation-root`, mark it
  * `data-annotation-paged` when only one page of it is present at a time, and
- * dispatch `bibliotheca:rendered` after changing it.
+ * dispatch `bibliotheca:rendered` after changing it. A paged viewer also answers
+ * `bibliotheca:find` by showing the page that holds the annotation in its detail.
  */
 export const annotationBridge = `<script>(() => {
   "use strict";
@@ -12,6 +13,8 @@ export const annotationBridge = `<script>(() => {
   style.textContent = "mark[data-artifact-annotation]{background:#d4d4d4;color:inherit;border-radius:2px;padding:0 1px;box-shadow:0 0 0 1px rgba(0,0,0,.14)}";
   document.head.append(style);
   let annotations = [];
+  // The comment a link points at: scroll to it once.
+  let focus = null, focused = null, sought = null;
   const root = () => document.querySelector("[data-annotation-root]") || document.body;
 
   function capture() {
@@ -110,12 +113,25 @@ export const annotationBridge = `<script>(() => {
   function apply() {
     clear();
     for (const annotation of annotations) highlight(annotation);
+    if (!focus) return;
+    const mark = document.querySelector('mark[data-artifact-annotation="' + CSS.escape(focus) + '"]');
+    if (mark) {
+      mark.scrollIntoView({ block: "center" });
+      focus = null;
+    } else if (sought !== focus && root().hasAttribute("data-annotation-paged")) {
+      // It may be on another page, which only the viewer can find.
+      const annotation = annotations.find((item) => item.id === focus);
+      if (!annotation) return;
+      sought = focus;
+      document.dispatchEvent(new CustomEvent("bibliotheca:find", { detail: annotation }));
+    }
   }
 
   addEventListener("message", (event) => {
     if (event.source !== parent || event.data?.type !== "bibliotheca:annotations" || !Array.isArray(event.data.annotations)) return;
     annotations = event.data.annotations.slice(0, 200).filter((annotation) => annotation
       && ["id", "quote", "prefix", "suffix"].every((key) => typeof annotation[key] === "string"));
+    if (typeof event.data.focus === "string" && event.data.focus !== focused) focus = focused = event.data.focus;
     apply();
   });
   document.addEventListener("bibliotheca:rendered", apply);
