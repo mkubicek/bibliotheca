@@ -1,3 +1,4 @@
+import { isDocument } from "./documents/formats.js";
 import { renderMarkdown } from "./markdown.js";
 import { createAccessVerifier } from "./access.js";
 import express, {
@@ -364,8 +365,11 @@ export function createAdminApi(
       parse(z.coerce.number().int().positive(), req.params.revision),
     );
     if (req.query.preview === "1") {
-      if (artifact.fileType === "pdf")
-        throw new ArtifactError("download_only", "Download PDF to view");
+      if (isDocument(artifact.fileType))
+        throw new ArtifactError(
+          "download_only",
+          "Download this revision to view",
+        );
       const html =
         artifact.fileType === "markdown"
           ? renderMarkdown(contents.toString(), req.query.theme)
