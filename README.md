@@ -9,6 +9,7 @@
 > - **Publish and review PDF, EPUB and DOCX.** They open in the browser, can be searched by their text and read by agents; EPUB and DOCX can be annotated. [PR #4](https://github.com/mkubicek/bibliotheca/pull/4) · Upstream: not proposed
 > - **Annotate PDFs.** Select text on a page and comment on it, as with other documents. [PR #5](https://github.com/mkubicek/bibliotheca/pull/5) · Upstream: not proposed
 > - **Ask an agent to check your comments.** Agents can read what you wrote and what it refers to, so you no longer copy it into the chat. [PR #6](https://github.com/mkubicek/bibliotheca/pull/6) · Upstream: not proposed
+> - **Jump straight to one comment.** A private link opens the artifact at that comment, so an agent or you can point at it. [PR #7](https://github.com/mkubicek/bibliotheca/pull/7) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
