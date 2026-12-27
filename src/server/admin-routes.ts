@@ -19,7 +19,8 @@ import {
   FixedWindowRateLimiter,
   type AdminSession,
 } from "./auth.js";
-import { CommentRepository, SharingService } from "./sharing.js";
+import { SharingService } from "./sharing.js";
+import type { ThreadedComments } from "./threads.js";
 import {
   acceptedOrigins,
   noStore,
@@ -80,7 +81,7 @@ export interface AdminRouterDependencies {
   artifacts: ArtifactRepository;
   sessions: AdminSessionService;
   sharing: SharingService;
-  comments: CommentRepository;
+  comments: ThreadedComments;
 }
 
 export function createAdminApi(
@@ -344,7 +345,7 @@ export function createAdminApi(
     response.json({
       artifact: ownerArtifact(artifact),
       share: sharing.getShareDetails(artifact.id),
-      comments: comments.list(artifact.id),
+      comments: comments.listWithReplies(artifact.id),
     });
   });
 

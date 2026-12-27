@@ -102,6 +102,8 @@ interface CommentRecord {
     detached: boolean;
   } | null;
   createdAt: string;
+  /** What the thread holds below this comment. The offline copy has none. */
+  replies?: number;
 }
 interface ShareDetails {
   expiresAt: string | null;
@@ -660,6 +662,16 @@ function ShareDialog({
   );
 }
 
+const replyCount = (count: number) =>
+  count === 1 ? "1 reply" : `${count} replies`;
+
+/** Deleting a comment takes its whole thread, most of which is not listed. */
+function deletionWarning({ replies }: CommentRecord) {
+  return replies
+    ? `This comment and ${replyCount(replies)} under it will be permanently removed.`
+    : "This comment and any replies to it will be permanently removed.";
+}
+
 function CommentsDialog({
   readOnly,
   artifact,
@@ -738,8 +750,10 @@ function CommentsDialog({
                   aria-label="Delete comment"
                   onClick={() =>
                     confirm({
-                      title: "Delete comment?",
-                      description: "This comment will be permanently removed.",
+                      title: comment.replies
+                        ? "Delete thread?"
+                        : "Delete comment?",
+                      description: deletionWarning(comment),
                       actionLabel: "Delete",
                       destructive: true,
                       run: async () => {
@@ -765,6 +779,11 @@ function CommentsDialog({
                 </blockquote>
               )}
               <p className="whitespace-pre-wrap text-sm">{comment.body}</p>
+              {!!comment.replies && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {replyCount(comment.replies)}, shown in the preview
+                </p>
+              )}
             </div>
           ))
         ) : (

@@ -79,6 +79,17 @@ export class ThreadedComments extends CommentRepository {
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   }
 
+  /** The library's list shows no replies, so each comment says what it holds. */
+  listWithReplies(artifactId: string) {
+    const all = this.threads(artifactId);
+    return this.list(artifactId).map((comment) => ({
+      ...comment,
+      replies: all.filter(
+        (other) => other.threadId === comment.id && other.id !== comment.id,
+      ).length,
+    }));
+  }
+
   /** A comment an agent makes of its own accord. Guests never see it. */
   start(
     artifactId: string,
