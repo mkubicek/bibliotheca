@@ -1,3 +1,5 @@
+import { isDocument } from "./documents/formats.js";
+import { viewers } from "./documents/index.js";
 import { isSea, getAsset } from "node:sea";
 import express, { type Request, type Response } from "express";
 import { renderMarkdown } from "./markdown.js";
@@ -62,8 +64,15 @@ function injectAnnotationBridge(source: string): string {
   return `${source.slice(0, insertionPoint)}${annotationBridge}${source.slice(insertionPoint)}`;
 }
 
-function rawCsp(config: AppConfig, scripts: boolean): string {
-  if (config.adminOrigin.origin === config.contentOrigin.origin)
+function rawCsp(
+  config: AppConfig,
+  scripts: boolean,
+  trustedViewer = false,
+): string {
+  if (
+    !trustedViewer &&
+    config.adminOrigin.origin === config.contentOrigin.origin
+  )
     scripts = false;
   return [
     `sandbox${scripts ? " allow-scripts" : ""}`,
@@ -262,6 +271,18 @@ export function createContentApp(
       response.type(artifact.mediaType).send(contents);
       return;
     }
+    if (isDocument(artifact.fileType)) {
+      const viewer = viewers[artifact.fileType];
+      response.setHeader(
+        "Content-Security-Policy",
+        rawCsp(config, true, viewer.scripted),
+      );
+      const html = await viewer.preview(contents);
+      response
+        .type("html")
+        .send(viewer.scripted ? html : injectAnnotationBridge(html));
+      return;
+    }
     response.setHeader(
       "Content-Security-Policy",
       rawCsp(
@@ -293,7 +314,7 @@ export function createContentApp(
       "Content-Disposition",
       attachmentHeader(artifact.originalName),
     );
-    response.type("application/pdf").send(contents);
+    response.type("application/octet-stream").send(contents);
   }
 
   app.get("/a/:slug/content", async (request, response) => {

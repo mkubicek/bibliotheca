@@ -6,17 +6,25 @@ for (const type of ["pdf", "png", "jpeg"]) {
     type + " guest download preserves the original bytes",
     async ({ owner, guest }) => {
       const mimeType = type === "pdf" ? "application/pdf" : "image/" + type;
+      if (type === "pdf")
+        await owner.addStyleTag({
+          content:
+            "body::after{content:'Second page';display:block;break-before:page}",
+        });
       const buffer =
         type === "pdf"
           ? await owner.pdf()
           : await owner.screenshot({ type: type === "png" ? "png" : "jpeg" });
+      if (type === "pdf") await owner.reload();
       await publish(owner, { name: "report." + type, mimeType, buffer });
       await guest.goto(await share(owner));
       if (type === "pdf") {
-        await expect(
-          guest.getByText("This artifact is available as a download."),
-        ).toBeVisible();
-        await expect(guest.locator("#preview")).toBeHidden();
+        const reader = guest.frameLocator("#preview");
+        await expect(reader.locator("output")).toHaveText(/^1 \/ [2-9]/);
+        await reader.getByRole("button", { name: "Next" }).click();
+        await expect(reader.locator("output")).toHaveText(/^2 \//);
+        await reader.getByRole("button", { name: "Previous" }).click();
+        await expect(reader.locator("output")).toHaveText(/^1 \//);
       } else {
         const img = guest.frameLocator("#preview").locator("img");
         await expect

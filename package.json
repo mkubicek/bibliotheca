@@ -14,7 +14,7 @@
     "start": "node dist/server/index.js",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p config/tsconfig.server.json",
     "lint": "eslint --config config/eslint.config.js .",
-    "test": "vitest run --config config/vitest.config.ts",
+    "test": "npm run build:client && vitest run --config config/vitest.config.ts",
     "test:browser": "playwright test --config config/playwright.config.ts",
     "format:check": "prettier --check .",
     "format": "prettier --write .",
@@ -25,8 +25,8 @@
     "test:demo": "npm run build:demo && node scripts/test-demo.mjs",
     "demo:record": "npm run build && npm run build:demo && node scripts/record.mjs",
     "test:unit": "vitest run --config config/vitest.config.ts tests/unit",
-    "test:integration": "vitest run --config config/vitest.config.ts tests/integration",
-    "coverage": "npm run build:client && npm test -- --coverage.enabled && node scripts/coverage.mjs"
+    "test:integration": "npm run build:client && vitest run --config config/vitest.config.ts tests/integration",
+    "coverage": "npm test -- --coverage.enabled && node scripts/coverage.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
@@ -42,7 +42,9 @@
     "multer": "^2.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "saxes": "^6.0.0",
     "tailwind-merge": "^3.7.3",
+    "yauzl": "^3.4.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -56,13 +58,16 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/supertest": "^7.2.1",
+    "@types/yauzl": "^3.4.0",
     "@vitejs/plugin-react": "^6.4.0",
     "@vitest/coverage-v8": "^5.1.2",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
+    "fflate": "^0.8.4",
     "globals": "^17.15.1",
+    "pdfjs-dist": "^6.5.438",
     "prettier": "^3.10.3",
     "supertest": "^7.3.2",
     "tailwindcss": "^4.3.5",
