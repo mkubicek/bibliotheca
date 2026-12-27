@@ -12,6 +12,7 @@
 > - **Jump straight to one comment.** A private link opens the artifact at that comment, so an agent or you can point at it. [PR #7](https://github.com/mkubicek/bibliotheca/pull/7) · Upstream: not proposed
 > - **Comments survive new versions.** A comment moves with the text it quotes instead of losing its highlight at every replacement. [PR #8](https://github.com/mkubicek/bibliotheca/pull/8) · Upstream: not proposed
 > - **Reply to comments and resolve them.** Feedback becomes a conversation on the artifact, private to you and your agents. [PR #9](https://github.com/mkubicek/bibliotheca/pull/9) · Upstream: not proposed
+> - **Let agents comment and ask.** A token you allow can annotate the sentence it is unsure about and ask for your decision, listed on the library page. [PR #10](https://github.com/mkubicek/bibliotheca/pull/10) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
