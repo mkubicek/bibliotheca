@@ -25,6 +25,11 @@ const squeeze = (value: string) => value.replace(/\s+/g, "");
  * Whitespace is ignored, as the preview's annotation script does.
  */
 export function findQuote(text: string, target: Quote): Quote | null {
+  return quoteFinder(text)(target);
+}
+
+/** Reads the text once, however many quotes are then looked up in it. */
+function quoteFinder(text: string) {
   let squeezed = "";
   const origin: number[] = [];
   for (let index = 0; index < text.length; index += 1) {
@@ -32,32 +37,39 @@ export function findQuote(text: string, target: Quote): Quote | null {
     squeezed += text[index];
     origin.push(index);
   }
-  const quote = squeeze(target.quote);
-  if (!quote) return null;
-  const prefix = squeeze(target.prefix).slice(-CONTEXT);
-  const suffix = squeeze(target.suffix).slice(0, CONTEXT);
-  let best = -1;
-  let places: number[] = [];
-  for (
-    let at = squeezed.indexOf(quote);
-    at >= 0;
-    at = squeezed.indexOf(quote, at + 1)
-  ) {
-    const before = squeezed.slice(0, at);
-    const after = squeezed.slice(at + quote.length);
-    const score =
-      Number(prefix ? before.endsWith(prefix) : !before) +
-      Number(suffix ? after.startsWith(suffix) : !after);
-    if (score > best) [best, places] = [score, [at]];
-    else if (score === best) places.push(at);
-  }
-  if (places.length !== 1 || (best === 0 && quote.length < SHORT)) return null;
-  const start = origin[places[0]];
-  const end = origin[places[0] + quote.length - 1] + 1;
-  return {
-    quote: text.slice(start, end),
-    prefix: text.slice(Math.max(0, start - STORED), start),
-    suffix: text.slice(end, end + STORED),
+  return (target: Quote): Quote | null => {
+    const quote = squeeze(target.quote);
+    if (!quote) return null;
+    const prefix = squeeze(target.prefix).slice(-CONTEXT);
+    const suffix = squeeze(target.suffix).slice(0, CONTEXT);
+    let best = -1;
+    let places: number[] = [];
+    for (
+      let at = squeezed.indexOf(quote);
+      at >= 0;
+      at = squeezed.indexOf(quote, at + 1)
+    ) {
+      const after = at + quote.length;
+      // No context means the quote stood at that edge of the text.
+      const score =
+        Number(prefix ? squeezed.endsWith(prefix, at) : at === 0) +
+        Number(
+          suffix
+            ? squeezed.startsWith(suffix, after)
+            : after === squeezed.length,
+        );
+      if (score > best) [best, places] = [score, [at]];
+      else if (score === best) places.push(at);
+    }
+    if (places.length !== 1 || (best === 0 && quote.length < SHORT))
+      return null;
+    const start = origin[places[0]];
+    const end = origin[places[0] + quote.length - 1] + 1;
+    return {
+      quote: text.slice(start, end),
+      prefix: text.slice(Math.max(0, start - STORED), start),
+      suffix: text.slice(end, end + STORED),
+    };
   };
 }
 
@@ -117,20 +129,22 @@ export async function followRevision(
     )
     .all(artifact.id) as unknown as Row[];
   if (!rows.length) return;
-  const text = await readableText(artifact.fileType, contents);
+  const find = quoteFinder(await readableText(artifact.fileType, contents));
+  // Search first, so that the write lock covers only the writes.
+  const moves = rows.flatMap((row) => {
+    const found = find({
+      quote: row.quote,
+      prefix: row.prefix ?? "",
+      suffix: row.suffix ?? "",
+    });
+    return found ? [{ id: row.id, ...found }] : [];
+  });
   const move = database.prepare(
     `UPDATE comments SET annotation_prefix = ?, annotation_suffix = ?,
        annotation_version = ? WHERE id = ?`,
   );
   database.transaction(() => {
-    for (const row of rows) {
-      const found = findQuote(text, {
-        quote: row.quote,
-        prefix: row.prefix ?? "",
-        suffix: row.suffix ?? "",
-      });
-      if (found)
-        move.run(found.prefix, found.suffix, artifact.updatedAt, row.id);
-    }
+    for (const { id, prefix, suffix } of moves)
+      move.run(prefix, suffix, artifact.updatedAt, id);
   })();
 }
