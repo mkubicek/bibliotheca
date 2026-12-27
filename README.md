@@ -5,6 +5,7 @@
 >
 > - **See at a glance that this is a fork and what differs.** This section, and a fixed shape for pull requests. [PR #1](https://github.com/mkubicek/bibliotheca/pull/1) · Upstream: not suitable
 > - **Sign in once behind Cloudflare Access.** The library accepts the Access sign-in, so you no longer enter its password on top of it. [PR #2](https://github.com/mkubicek/bibliotheca/pull/2) · Upstream: not proposed
+> - **MCP clients can sign in with OAuth.** Behind Cloudflare Access, clients that cannot send an access token sign in on a hostname of their own. [PR #3](https://github.com/mkubicek/bibliotheca/pull/3) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
