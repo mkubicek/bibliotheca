@@ -4,6 +4,8 @@ export interface AccessSignIn {
   teamDomain: URL;
   audience: string;
   ownerEmail: string;
+  /** OAuth sign-in for MCP clients on its own hostname. See agent-sign-in.ts. */
+  agents?: { origin: URL; audience: string; readFeedback: boolean };
 }
 
 /**
