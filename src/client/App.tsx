@@ -983,7 +983,10 @@ function SettingsDialog({
         }),
       });
       if (action === "password") {
-        window.location.reload();
+        const signOutUrl = (result as { signOutUrl?: string } | undefined)
+          ?.signOutUrl;
+        if (signOutUrl) window.location.assign(signOutUrl);
+        else window.location.reload();
         return;
       }
       setConfiguration(result as McpConfiguration);
