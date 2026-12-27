@@ -38,6 +38,56 @@ test("the owner replies and resolves in the preview; a guest sees neither", asyn
   await expect(guest.getByRole("button", { name: "Reply" })).toHaveCount(0);
 });
 
+test("a token may write comments only when ticked, and a question surfaces", async ({
+  owner,
+}) => {
+  await publish(owner);
+  await owner.getByRole("button", { name: "Settings" }).click();
+  await owner.getByLabel("Token name").fill("Writer");
+  await owner.getByLabel("Allow writing comments").check();
+  await owner.getByRole("button", { name: "Create token" }).click();
+  await expect(owner.getByText("Writer · Writes comments")).toBeVisible();
+  const configuration = await owner.locator("pre").first().textContent();
+  const token = configuration!.match(/Bearer ([\w-]+)/)![1];
+  await owner.keyboard.press("Escape");
+
+  const origin = new URL(owner.url()).origin;
+  const rpc = async (name: string, args: object) => {
+    const response = await owner.request.post(`${origin}/mcp`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: "application/json, text/event-stream",
+      },
+      data: {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      },
+    });
+    const { result } = JSON.parse((await response.text()).split("data: ")[1]);
+    return JSON.parse(result.content[0].text);
+  };
+  const { artifacts } = await rpc("list", {});
+  await rpc("add_comment", {
+    id: artifacts[0].id,
+    body: "Keep this draft?",
+    quote: "First draft",
+    needsDecision: true,
+  });
+
+  await owner.reload();
+  const decisions = owner.getByRole("region", { name: "Needs your decision" });
+  await decisions.getByRole("link", { name: "Field notes" }).click();
+  const shell = owner.frameLocator('iframe[title="Preview Field notes"]');
+  await expect(shell.getByText("Needs your decision")).toBeVisible();
+  await shell.getByRole("button", { name: "Reply", exact: true }).click();
+  await shell.getByPlaceholder(/only you and your agents/).fill("Yes");
+  await shell.getByRole("button", { name: "Send reply" }).click();
+  await owner.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(decisions).toHaveCount(0);
+});
+
 test("deleting a comment from the library says which replies go with it", async ({
   owner,
 }) => {

@@ -8,7 +8,9 @@ import type { SqliteDatabase } from "./database.js";
 const forkMigrations: Array<[string, (database: SqliteDatabase) => void]> = [
   ["any-document-type", allowAnyFileType],
   ["comment-threads", createThreadTables],
+  ["comment-writers", createCommentWriters],
   ["preview-owners", createPreviewOwners],
+  ["comment-models", addCommentModels],
 ];
 
 export function applyForkMigrations(database: SqliteDatabase): void {
@@ -104,6 +106,12 @@ function createThreadTables(database: SqliteDatabase): void {
   `);
 }
 
+function createCommentWriters(database: SqliteDatabase): void {
+  database.exec(`CREATE TABLE comment_writers (
+    token_id TEXT PRIMARY KEY REFERENCES access_tokens(id) ON DELETE CASCADE
+  )`);
+}
+
 /**
  * Which library session each owner preview permission came from. Signing out,
  * changing the password or expiry removes the session, and the permissions with it.
@@ -127,5 +135,13 @@ function createPreviewOwners(database: SqliteDatabase): void {
     DELETE FROM preview_grants;
     DELETE FROM preview_render_grants;
     DELETE FROM owner_annotation_grants;
+  `);
+}
+
+/** What an agent says it ran as. Nothing can verify it. */
+function addCommentModels(database: SqliteDatabase): void {
+  database.exec(`
+    ALTER TABLE thread_entries ADD COLUMN agent_model TEXT;
+    ALTER TABLE thread_entries ADD COLUMN agent_effort TEXT;
   `);
 }

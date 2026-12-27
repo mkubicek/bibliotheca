@@ -42,7 +42,11 @@ function assertion(
     .sign(key);
 }
 
-async function library({ readFeedback = false, agents = true } = {}) {
+async function library({
+  readFeedback = false,
+  writeComments = false,
+  agents = true,
+} = {}) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async () => Response.json(published)),
@@ -57,6 +61,7 @@ async function library({ readFeedback = false, agents = true } = {}) {
             origin: new URL(agentOrigin),
             audience: "agent-audience",
             readFeedback,
+            writeComments,
           }
         : undefined,
     },
@@ -287,4 +292,19 @@ it("leaves the agent hostname unknown when not configured", async () => {
     [header]: await assertion(),
   });
   expect(response.status).toBe(421);
+});
+
+it("lets an OAuth client write comments only when the operator allows it", async () => {
+  const closed = await library();
+  const { client } = await connect(closed.application);
+  const { tools } = await client.listTools();
+  expect(tools.map((tool) => tool.name)).not.toContain("add_comment");
+
+  const open = await library({ writeComments: true });
+  const writer = await connect(open.application);
+  const artifact = await open.createHtml();
+  await call(writer.client, "add_comment", { id: artifact.id, body: "Hm" });
+  expect(
+    open.application.comments.threads(artifact.id).map((c) => c.displayName),
+  ).toEqual(["Agent (OAuth)"]);
 });

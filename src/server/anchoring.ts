@@ -6,6 +6,74 @@ import { renderMarkdown } from "./markdown.js";
 import { relocate, type Anchor } from "./relocate.js";
 import { htmlSearchText, SEARCH_TEXT_LIMIT } from "./search.js";
 
+/** How much of the surrounding text an agent gives is compared, and stored. */
+const CONTEXT = 32;
+const STORED = 120;
+
+export interface Quote {
+  quote: string;
+  prefix: string;
+  suffix: string;
+}
+
+const squeeze = (value: string) => value.replace(/\s+/g, "");
+
+/**
+ * Finds the one place a quote supplied by an agent points at. Surrounding text,
+ * if given, has to match; without it the quote must appear only once.
+ */
+export function placeQuote(
+  text: string,
+  target: Partial<Quote> & { quote: string },
+): Quote | "missing" | "ambiguous" {
+  const { squeezed, origin } = squeezeWithOrigin(text);
+  const quote = squeeze(target.quote);
+  const prefix = squeeze(target.prefix ?? "").slice(-CONTEXT);
+  const suffix = squeeze(target.suffix ?? "").slice(0, CONTEXT);
+  const places = occurrences(squeezed, quote).filter(
+    (at) =>
+      squeezed.endsWith(prefix, at) &&
+      squeezed.startsWith(suffix, at + quote.length),
+  );
+  if (places.length !== 1) return places.length ? "ambiguous" : "missing";
+  return quoteAt(text, origin, places[0], quote.length);
+}
+
+function squeezeWithOrigin(text: string) {
+  let squeezed = "";
+  const origin: number[] = [];
+  for (let index = 0; index < text.length; index += 1) {
+    if (/\s/.test(text[index])) continue;
+    squeezed += text[index];
+    origin.push(index);
+  }
+  return { squeezed, origin };
+}
+
+function occurrences(text: string, quote: string) {
+  const places: number[] = [];
+  if (!quote) return places;
+  for (let at = text.indexOf(quote); at >= 0; at = text.indexOf(quote, at + 1))
+    places.push(at);
+  return places;
+}
+
+/** The stored form: the text as it stands, with what surrounds it. */
+function quoteAt(
+  text: string,
+  origin: number[],
+  at: number,
+  length: number,
+): Quote {
+  const start = origin[at];
+  const end = origin[at + length - 1] + 1;
+  return {
+    quote: text.slice(start, end),
+    prefix: text.slice(Math.max(0, start - STORED), start),
+    suffix: text.slice(end, end + STORED),
+  };
+}
+
 const entities: Record<string, string> = {
   mdash: "—",
   ndash: "–",

@@ -53,6 +53,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Decisions } from "@/components/Decisions";
 import { Select } from "@/components/ui/select";
 import {
   Dialog,
@@ -104,6 +105,7 @@ interface CommentRecord {
   createdAt: string;
   /** What the thread holds below this comment. The offline copy has none. */
   replies?: number;
+  needsDecision?: boolean;
 }
 interface ShareDetails {
   expiresAt: string | null;
@@ -666,10 +668,10 @@ const replyCount = (count: number) =>
   count === 1 ? "1 reply" : `${count} replies`;
 
 /** Deleting a comment takes its whole thread, most of which is not listed. */
-function deletionWarning({ replies }: CommentRecord) {
-  return replies
-    ? `This comment and ${replyCount(replies)} under it will be permanently removed.`
-    : "This comment and any replies to it will be permanently removed.";
+function deletionWarning({ replies, needsDecision }: CommentRecord) {
+  if (!replies)
+    return "This comment and any replies to it will be permanently removed.";
+  return `This comment and ${replyCount(replies)} under it will be permanently removed.${needsDecision ? " That includes a question an agent is waiting for you to answer." : ""}`;
 }
 
 function CommentsDialog({
@@ -782,6 +784,8 @@ function CommentsDialog({
               {!!comment.replies && (
                 <p className="mt-2 text-xs text-muted-foreground">
                   {replyCount(comment.replies)}, shown in the preview
+                  {comment.needsDecision &&
+                    " · an agent is waiting for your decision"}
                 </p>
               )}
             </div>
@@ -982,7 +986,7 @@ function SettingsDialog({
   );
   const [error, setError] = useState("");
   const [tokens, setTokens] = useState<
-    { id: string; name: string; feedback: number }[]
+    { id: string; name: string; feedback: number; write?: number }[]
   >([]);
   const [busy, setBusy] = useState(false);
   const refresh = useCallback(async () => {
@@ -1014,6 +1018,8 @@ function SettingsDialog({
             action === "tokens"
               ? new FormData(form).has("feedback")
               : undefined,
+          write:
+            action === "tokens" ? new FormData(form).has("write") : undefined,
         }),
       });
       if (action === "password") {
@@ -1189,6 +1195,7 @@ function SettingsDialog({
                   <span className="truncate">
                     {t.name}
                     {t.feedback ? " · Guest feedback" : ""}
+                    {t.write ? " · Writes comments" : ""}
                   </span>
                   <Button
                     variant="outline"
@@ -1214,6 +1221,9 @@ function SettingsDialog({
                 <label>
                   <input name="feedback" type="checkbox" /> Allow reading guest
                   feedback
+                </label>
+                <label>
+                  <input name="write" type="checkbox" /> Allow writing comments
                 </label>
                 <Button disabled={busy}>Create token</Button>
               </form>
@@ -1758,6 +1768,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
         </div>
       </header>
       <div className="mx-auto max-w-[1400px] space-y-3 px-3 py-4 sm:px-6 sm:py-5">
+        {!offline && <Decisions key={previewArtifact?.id} api={api} />}
         {notice && (
           <div
             role="alert"

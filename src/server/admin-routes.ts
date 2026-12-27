@@ -14,13 +14,10 @@ import {
   type ArtifactRecord,
   type ArtifactRepository,
 } from "./artifacts.js";
-import {
-  AdminSessionService,
-  FixedWindowRateLimiter,
-  type AdminSession,
-} from "./auth.js";
-import { SharingService } from "./sharing.js";
+import { FixedWindowRateLimiter, type AdminSession } from "./auth.js";
+import type { AgentSessions } from "./agent-permissions.js";
 import type { ThreadedComments } from "./threads.js";
+import { SharingService } from "./sharing.js";
 import {
   acceptedOrigins,
   noStore,
@@ -79,7 +76,7 @@ function routeParameter(value: string | string[] | undefined): string {
 export interface AdminRouterDependencies {
   config: AppConfig;
   artifacts: ArtifactRepository;
-  sessions: AdminSessionService;
+  sessions: AgentSessions;
   sharing: SharingService;
   comments: ThreadedComments;
 }
@@ -247,20 +244,26 @@ export function createAdminApi(
 
   router.use(express.json({ limit: "64kb", strict: true }));
   router.post("/tokens", (request, response) => {
-    const { name, feedback } = parse(
+    const { name, feedback, write } = parse(
       z
         .object({
           name: z.string().trim().min(1).max(64),
           feedback: z.boolean().optional(),
+          write: z.boolean().optional(),
         })
         .strict(),
       request.body,
     );
-    response.status(201).json(sessions.addToken(name, undefined, feedback));
+    const token = sessions.addToken(name, undefined, feedback);
+    if (write) sessions.allowCommenting(token.id);
+    response.status(201).json(token);
   });
   router.delete("/tokens/:id", (request, response) => {
     sessions.revokeToken(request.params.id);
     response.status(204).end();
+  });
+  router.get("/decisions", (_request, response) => {
+    response.json({ decisions: comments.decisions() });
   });
   router.post("/password", (request, response) => {
     const input = parse(

@@ -8,7 +8,7 @@ import type { AppConfig } from "./config.js";
 import { originHost } from "./config.js";
 import { openDatabase } from "./database.js";
 import { ArtifactRepository } from "./artifacts.js";
-import { AdminSessionService } from "./auth.js";
+import { AgentSessions } from "./agent-permissions.js";
 import { SharingService } from "./sharing.js";
 import { ThreadedComments } from "./threads.js";
 import { adminCsp, commonHeaders, errorHandler } from "./http.js";
@@ -25,7 +25,7 @@ export async function createApplication(config: AppConfig) {
   await artifacts.initialize();
   artifacts.onRevision = (current, contents, previous) =>
     followRevision(database, artifacts, current, contents, previous);
-  const sessions = new AdminSessionService(database, config);
+  const sessions = new AgentSessions(database, config);
   const sharing = new SharingService(database, config, artifacts);
   const comments = new ThreadedComments(database, artifacts);
   const uploads = new ExecutorUploadService(database, config, artifacts);

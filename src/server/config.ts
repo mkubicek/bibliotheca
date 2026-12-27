@@ -116,9 +116,11 @@ function agentSignIn(
     );
   const readFeedback =
     process.env.CLOUDFLARE_ACCESS_AGENT_READ_FEEDBACK === "true";
+  const writeComments =
+    process.env.CLOUDFLARE_ACCESS_AGENT_WRITE_COMMENTS === "true";
   return {
     ...signIn,
-    agents: { origin: agentOrigin, audience, readFeedback },
+    agents: { origin: agentOrigin, audience, readFeedback, writeComments },
   };
 }
 
