@@ -50,6 +50,8 @@ export function createAgentSignIn({
     // from a page that rides on the owner's Access cookie, so refuse other sites.
     const from = request.get("origin");
     if (from && !allowedOrigins.includes(from)) {
+      // A new client that names itself would otherwise fail without a trace.
+      console.warn("Agent sign-in refused the Origin:", from.slice(0, 200));
       response.status(403).json({ error: "invalid_origin" });
       return;
     }
@@ -62,21 +64,21 @@ export function createAgentSignIn({
   app.put("/uploads/:uploadId", (request, response, next) =>
     uploads.forCaller(accessCaller).putHandler()(request, response, next),
   );
-  app.use(
-    "/mcp",
-    createMcpRouter({
-      config,
-      artifacts,
-      uploads,
-      comments,
-      // The gate above has already decided who is calling.
-      sessions: {
-        authenticateBearer: () => accessCaller,
-        canReadFeedback: () => readFeedback,
-        commenter: () => (writeComments ? "Agent (OAuth)" : undefined),
-      },
-    }),
-  );
+  const mcp = createMcpRouter({
+    config,
+    artifacts,
+    uploads,
+    comments,
+    // The gate above has already decided who is calling.
+    sessions: {
+      authenticateBearer: () => accessCaller,
+      canReadFeedback: () => readFeedback,
+      commenter: () => (writeComments ? "Agent (OAuth)" : undefined),
+    },
+  });
+  app.use("/mcp", mcp);
+  // People paste the bare hostname into their client, so answer there too.
+  app.all("/", mcp);
   app.use((_request, response) => {
     response
       .status(404)

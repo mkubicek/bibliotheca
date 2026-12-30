@@ -5,7 +5,7 @@
 >
 > - **See at a glance that this is a fork and what differs.** This section, and a fixed shape for pull requests. [PR #1](https://github.com/mkubicek/bibliotheca/pull/1) · Upstream: not suitable
 > - **Sign in once behind Cloudflare Access.** The library accepts the Access sign-in, so you no longer enter its password on top of it. [PR #2](https://github.com/mkubicek/bibliotheca/pull/2) · Upstream: not proposed
-> - **MCP clients can sign in with OAuth.** Behind Cloudflare Access, clients that cannot send an access token sign in on a hostname of their own. [PR #3](https://github.com/mkubicek/bibliotheca/pull/3) · Upstream: not proposed
+> - **MCP clients can sign in with OAuth.** Behind Cloudflare Access, clients that cannot send an access token sign in on a hostname of their own. [PR #3](https://github.com/mkubicek/bibliotheca/pull/3), fixed in [PR #18](https://github.com/mkubicek/bibliotheca/pull/18) · Upstream: not proposed
 > - **Publish and review PDF, EPUB and DOCX.** They open in the browser, can be searched by their text and read by agents; EPUB and DOCX can be annotated. [PR #4](https://github.com/mkubicek/bibliotheca/pull/4) · Upstream: not proposed
 > - **Annotate PDFs.** Select text on a page and comment on it, as with other documents. [PR #5](https://github.com/mkubicek/bibliotheca/pull/5) · Upstream: not proposed
 > - **Ask an agent to check your comments.** Agents can read what you wrote and what it refers to, so you no longer copy it into the chat. [PR #6](https://github.com/mkubicek/bibliotheca/pull/6) · Upstream: not proposed
@@ -389,8 +389,8 @@ Keep the content hostname for previews and guest links outside Access, so guests
 Some MCP clients cannot send an access token and expect OAuth. Cloudflare Access can run that flow for them with [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/). Give it a third hostname, so clients with access tokens keep using the library hostname unchanged:
 
 1. Point the new hostname at Bibliotheca without rewriting the `Host` header.
-2. Create a second self-hosted Access application for it, allow only your address, and enable **Managed OAuth** with the redirect URIs your clients use. Claude on the web, desktop and mobile needs `https://claude.ai/api/mcp/auth_callback`; for clients that run on your computer, such as Claude Code, allow localhost and loopback clients.
-3. Add these settings and connect the client to `https://agents.example.com/mcp`.
+2. Create a second self-hosted Access application for it, allow only your address, and enable **Managed OAuth** with the [redirect URIs](#redirect-uris) your clients use.
+3. Add these settings and connect the client to `https://agents.example.com/mcp`. The bare `https://agents.example.com` answers too. **Settings** shows this URL beside the one for access tokens.
 
 ```dotenv
 CLOUDFLARE_ACCESS_AGENT_ORIGIN=https://agents.example.com
@@ -398,6 +398,19 @@ CLOUDFLARE_ACCESS_AGENT_AUD=audience-tag-of-the-second-application
 CLOUDFLARE_ACCESS_AGENT_READ_FEEDBACK=false
 CLOUDFLARE_ACCESS_AGENT_WRITE_COMMENTS=false
 ```
+
+##### Redirect URIs
+
+A client registers its redirect URIs before it shows a sign-in page. If Access refuses one of them, the whole registration fails, and the client may report no more than rejected settings. Allow these for the clients you use, and no others:
+
+| Client                                        | Allowed redirect URIs                                                                                                                                                                                   |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude on the web, desktop and mobile         | `https://claude.ai/api/mcp/auth_callback`                                                                                                                                                               |
+| ChatGPT                                       | `https://chatgpt.com/connector/oauth/*` (each connection gets its own ID)                                                                                                                               |
+| Grok on the web, Cursor and Grok Bot          | `https://grok.com/connectors-oauth-exchange-code/`, `https://www.cursor.com/agents/mcp/oauth/callback`, `https://www.cursor.com/bot/mcp/oauth/callback`, `cursor://anysphere.cursor-mcp/oauth/callback` |
+| Clients on your computer, such as Claude Code | turn on **Allow localhost clients** and **Allow loopback clients**                                                                                                                                      |
+
+These are what the vendors use in December 2026. To check one, send it in a `POST` to the `registration_endpoint` named in `https://agents.example.com/.well-known/oauth-authorization-server`, as `{"redirect_uris": ["…"]}`: `invalid_redirect_uri` means it is not allowed.
 
 That hostname serves only MCP and executor uploads. A signed-in client can do what an access token can: read, publish and organize artifacts, not share them. Set the last two values to `true` to let it read guest comments, or write comments. Remove the Access session in Cloudflare to revoke it. Executor uploads on this hostname need a client that can send its own OAuth token with the `PUT`; hosted chat clients usually cannot. From those, send HTML or Markdown as `content` to `publish` or `replace`, or upload any file with a [secret made for one upload](#cli-and-mcp). Behind Access, that needs `PUT /uploads/*` on the library hostname to reach Bibliotheca without a sign-in.
 

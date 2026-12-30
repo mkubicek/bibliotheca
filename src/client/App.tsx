@@ -1055,11 +1055,14 @@ function SettingsDialog({
     }[]
   >([]);
   const [busy, setBusy] = useState(false);
+  const [signInUrl, setSignInUrl] = useState<string>();
   const refresh = useCallback(async () => {
     const result = (await api("/api/mcp-configuration")) as {
       tokens: typeof tokens;
+      signInUrl?: string;
     };
     setTokens(result.tokens);
+    setSignInUrl(result.signInUrl);
   }, [api]);
   useEffect(() => {
     setConfiguration(null);
@@ -1224,8 +1227,35 @@ function SettingsDialog({
             </form>
             <div className="space-y-1.5 border-t pt-3">
               <h4 className="text-base font-semibold">MCP</h4>
+              {signInUrl && (
+                <>
+                  <label
+                    htmlFor="mcp-sign-in-url"
+                    className="block text-sm font-medium"
+                  >
+                    MCP URL for apps that sign in, such as Claude, ChatGPT and
+                    Grok
+                  </label>
+                  <div className="flex min-w-0 gap-2">
+                    <Input
+                      readOnly
+                      value={signInUrl}
+                      id="mcp-sign-in-url"
+                      className="min-w-0"
+                    />
+                    <Button
+                      size="icon"
+                      variant="outline"
+                      onClick={() => void copy(signInUrl)}
+                      aria-label="Copy sign-in MCP URL"
+                    >
+                      <Copy className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </>
+              )}
               <label htmlFor="mcp-url" className="block text-sm font-medium">
-                MCP URL
+                {signInUrl ? "MCP URL for access tokens" : "MCP URL"}
               </label>
               <div className="flex min-w-0 gap-2">
                 <Input readOnly value={url} id="mcp-url" className="min-w-0" />
