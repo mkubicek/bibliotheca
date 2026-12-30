@@ -54,7 +54,7 @@ test("CLI publish and replace update the web library and the same guest link", a
   await owner.getByRole("button", { name: "Settings" }).click();
   const settings = owner.getByRole("dialog");
   await settings.getByLabel("Token name").fill("Reviews");
-  await settings.getByLabel("Allow reading guest feedback").check();
+  await settings.getByLabel("Comment access").selectOption("read");
   await settings.getByText("Create token").click();
   bearer = await settings
     .getByLabel("MCP bearer credential", { exact: true })

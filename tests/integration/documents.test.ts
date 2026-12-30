@@ -14,7 +14,10 @@ it("widens the file types without touching upstream's schema version or data", (
       added_by_upstream_later TEXT
     );
     CREATE INDEX artifacts_type_idx ON artifacts(file_type);
-    CREATE TABLE comments (id TEXT PRIMARY KEY);
+    CREATE TABLE comments (
+      id TEXT PRIMARY KEY, artifact_id TEXT, body TEXT, created_at TEXT,
+      reply_to TEXT, resolved_at TEXT, agent_reply INTEGER NOT NULL DEFAULT 0
+    );
     CREATE TABLE admin_sessions (token_hash TEXT PRIMARY KEY);
     CREATE TABLE content_sessions (token_hash TEXT, authorization_kind TEXT);
     CREATE TABLE preview_grants (token_hash TEXT);
@@ -25,7 +28,7 @@ it("widens the file types without touching upstream's schema version or data", (
     );
     INSERT INTO artifacts VALUES ('a', 'pdf', 'kept');
     INSERT INTO shares VALUES ('a');
-    PRAGMA user_version = 7;
+    PRAGMA user_version = 8;
   `);
   applyForkMigrations(database);
   applyForkMigrations(database);
@@ -37,7 +40,7 @@ it("widens the file types without touching upstream's schema version or data", (
   expect(one("SELECT artifact_id FROM shares")).toMatchObject({
     artifact_id: "a",
   });
-  expect(one("PRAGMA user_version")).toMatchObject({ user_version: 7 });
+  expect(one("PRAGMA user_version")).toMatchObject({ user_version: 8 });
   expect(one("PRAGMA foreign_keys")).toMatchObject({ foreign_keys: 1 });
   expect(
     one("SELECT 1 AS ok FROM sqlite_master WHERE name='artifacts_type_idx'"),

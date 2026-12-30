@@ -33,6 +33,10 @@ const guestCommentSchema = z
 const previewRenderSchema = z
   .object({ grant: z.string().min(20).max(200) })
   .strict();
+const httpFrameSchema = z.union([
+  previewRenderSchema,
+  z.object({ csrfToken: z.string().length(43) }).strict(),
+]);
 const ownerAnnotationSchema = z
   .object({
     grant: z.string().min(20).max(200),
@@ -341,7 +345,16 @@ export function createContentApp(
   app.post(
     "/a/:slug/preview-content",
     (request, response, next) => {
-      if (request.get("sec-fetch-dest") !== "iframe") {
+      // Insecure HTTP sites lack Fetch Metadata. Allow only a sandbox form
+      // POST with independent authorization, never a bare navigation to /content.
+      const destination = request.get("sec-fetch-dest");
+      const origin = request.get("origin");
+      const httpForm =
+        config.contentOrigin.protocol === "http:" &&
+        destination === undefined &&
+        origin === "null" &&
+        request.is("application/x-www-form-urlencoded");
+      if (destination !== "iframe" && !httpForm) {
         response.status(400).json({
           error: {
             code: "invalid_preview_target",
@@ -350,10 +363,8 @@ export function createContentApp(
         });
         return;
       }
-      const origin = request.get("origin");
-      // A form navigation into an iframe already marked sandbox="allow-scripts"
-      // is assigned the opaque Origin "null" by browsers. The one-time render
-      // grant remains mandatory and is never exposed to the artifact document.
+      // Sandboxed form navigations can have an opaque Origin. Neither the
+      // origin nor the destination substitutes for the credentials below.
       if (!contentOrigins.includes(origin ?? "") && origin !== "null") {
         response.status(403).json({
           error: {
@@ -368,10 +379,31 @@ export function createContentApp(
     form,
     json,
     async (request, response) => {
-      const { grant } = parsed(previewRenderSchema, request.body);
+      const input =
+        request.get("sec-fetch-dest") === undefined
+          ? parsed(httpFrameSchema, request.body)
+          : parsed(previewRenderSchema, request.body);
+      if ("csrfToken" in input) {
+        const authorization = authorize(request, response);
+        if (!authorization) return;
+        if (
+          !sharing.validateContentCsrf(
+            request.cookies[contentCookieName],
+            authorization.artifact.id,
+            input.csrfToken,
+          )
+        ) {
+          response.status(403).json({
+            error: { code: "invalid_csrf", message: "CSRF validation failed" },
+          });
+          return;
+        }
+        await sendArtifact(authorization.artifact, response, false);
+        return;
+      }
       const artifact = sharing.consumePreviewRenderGrant(
         routeParameter(request.params.slug),
-        grant,
+        input.grant,
         "content",
       );
       await sendArtifact(artifact, response, false, request.query.theme);

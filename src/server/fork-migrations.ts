@@ -11,6 +11,7 @@ const forkMigrations: Array<[string, (database: SqliteDatabase) => void]> = [
   ["comment-writers", createCommentWriters],
   ["preview-owners", createPreviewOwners],
   ["comment-models", addCommentModels],
+  ["upstream-agent-replies", moveUpstreamReplies],
 ];
 
 export function applyForkMigrations(database: SqliteDatabase): void {
@@ -143,5 +144,32 @@ function addCommentModels(database: SqliteDatabase): void {
   database.exec(`
     ALTER TABLE thread_entries ADD COLUMN agent_model TEXT;
     ALTER TABLE thread_entries ADD COLUMN agent_effort TEXT;
+  `);
+}
+
+/**
+ * Upstream keeps agent replies and resolved marks in `comments`, where guests
+ * see them. A library that comes from there has them moved to the thread tables.
+ */
+function moveUpstreamReplies(database: SqliteDatabase): void {
+  database.exec(`
+    CREATE TEMP TABLE upstream_comments AS
+      WITH RECURSIVE threads(id, thread_id) AS (
+        SELECT id, id FROM comments WHERE reply_to IS NULL
+        UNION ALL
+        SELECT c.id, t.thread_id FROM comments c JOIN threads t ON c.reply_to = t.id
+      )
+      SELECT c.*, t.thread_id FROM comments c JOIN threads t ON t.id = c.id
+        WHERE c.agent_reply = 1 OR c.resolved_at IS NOT NULL;
+    -- First, because deleting a comment also deletes the thread below it.
+    DELETE FROM comments WHERE agent_reply = 1;
+    UPDATE comments SET resolved_at = NULL;
+    INSERT INTO thread_entries (id, artifact_id, thread_id, author, body, created_at)
+      SELECT id, artifact_id, thread_id, 'agent', body, created_at
+      FROM upstream_comments WHERE agent_reply = 1;
+    INSERT OR IGNORE INTO thread_state (thread_id, artifact_id, resolved_at)
+      SELECT id, artifact_id, resolved_at
+      FROM upstream_comments WHERE id = thread_id AND resolved_at IS NOT NULL;
+    DROP TABLE upstream_comments;
   `);
 }

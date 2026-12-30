@@ -129,8 +129,12 @@ export const library = {
     if (url.pathname === "/api/mcp-configuration") {
       return {
         tokens: [
-          { id: "editor", name: "Editor (demo)", feedback: 0 },
-          { id: "reviewer", name: "Review assistant (demo)", feedback: 1 },
+          { id: "editor", name: "Editor (demo)", commentAccess: "none" },
+          {
+            id: "reviewer",
+            name: "Review assistant (demo)",
+            commentAccess: "read",
+          },
         ],
       };
     }

@@ -1,3 +1,5 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type Page } from "@playwright/test";
 import { test, expect, publish, share } from "./fixtures";
 
@@ -95,6 +97,62 @@ test("disabling comments blocks writes from a previously authorized guest", asyn
     guest.frameLocator("#preview").getByText("First draft"),
   ).toBeVisible();
   await expect(guest.getByRole("button", { name: "Post comment" })).toHaveCount(
+    0,
+  );
+});
+
+test("a scoped agent answers a guest and resolves the comment, and only the owner sees it", async ({
+  owner,
+  guest,
+  baseURL,
+}) => {
+  const item = await publish(owner);
+  await post(guest, await share(owner, true));
+  await owner.getByRole("button", { name: "Settings" }).click();
+  const dialog = owner.getByRole("dialog");
+  await dialog.getByLabel("Token name").fill("Reviewer");
+  const access = dialog.getByLabel("Comment access");
+  await expect(access).toHaveValue("none");
+  await access.selectOption("manage");
+  await dialog.getByRole("button", { name: "Create token" }).click();
+  const token = await dialog
+    .getByLabel("MCP bearer credential", { exact: true })
+    .inputValue();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  const client = new Client({ name: "reviewer", version: "1" });
+  try {
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL("/mcp", baseURL), {
+        requestInit: { headers: { Authorization: "Bearer " + token } },
+      }),
+    );
+    async function call(name: string, args: Record<string, string>) {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError).not.toBe(true);
+      if (!Array.isArray(result.content) || result.content[0]?.type !== "text")
+        throw Error("Expected tool result");
+      return JSON.parse(result.content[0].text);
+    }
+    const { id } = (await call("list", {})).artifacts[0];
+    const { threadId } = (await call("list_comments", { id })).comments[0];
+    await call("reply_to_comment", {
+      id,
+      threadId,
+      body: "Updated the chart",
+    });
+    await call("resolve_comment", { id, threadId });
+  } finally {
+    await client.close();
+  }
+  await item.getByRole("button", { name: /Comments for/ }).click();
+  await guest.reload();
+  await guest.getByRole("button", { name: /Comments/ }).click();
+  await expect(dialog.getByText(/1 reply/)).toBeVisible();
+  await expect(dialog.getByText("Resolved", { exact: true })).toBeVisible();
+  const panel = guest.locator("#commentsPanel");
+  await expect(panel.getByText("Please update this")).toBeVisible();
+  await expect(panel.locator(".comment")).toHaveCount(1);
+  await expect(panel.getByText(/Updated the chart|Resolved|Agent/)).toHaveCount(
     0,
   );
 });

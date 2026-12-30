@@ -79,6 +79,7 @@ it("offers no way to write to a token without the permission", async () => {
     expect(names).toContain("list_comments");
     expect(names).not.toContain("add_comment");
     expect(names).not.toContain("reply_to_comment");
+    expect(names).not.toContain("resolve_comment");
     expect(
       await call(setup, token, "add_comment", {
         id: setup.artifact.id,
@@ -152,6 +153,56 @@ it("lists what waits for the owner until the owner answers", async () => {
   ]);
   setup.application.comments.resolve(setup.artifact.id, id, true);
   expect(await setup.decisions()).toEqual([]);
+});
+
+it("does not let an agent close its own open question", async () => {
+  const setup = await library();
+  const { id } = await setup.add({ body: "Friday?", needsDecision: true });
+  const resolve = () =>
+    call(setup, setup.writer.bearerToken, "resolve_comment", {
+      id: setup.artifact.id,
+      threadId: id,
+    });
+  expect((await resolve()).error.code).toBe("decision_pending");
+  expect(await setup.decisions()).toHaveLength(1);
+  setup.application.comments.reply(
+    setup.artifact.id,
+    id,
+    { type: "owner" },
+    "Yes",
+  );
+  expect((await resolve()).id).toBe(id);
+  expect(setup.application.comments.threads(setup.artifact.id)).toMatchObject([
+    { id, resolved: true },
+    { threadId: id, body: "Yes" },
+  ]);
+});
+
+it("names the access of each token, however it was given", async () => {
+  const setup = await library();
+  await setup.token("Reviewer", { feedback: true });
+  await setup.token("Both", { write: true, feedback: true });
+  await setup.token("Guest", { commentAccess: "guest" });
+  await setup.token("Write", { commentAccess: "write" });
+  await setup.token("Plain", {});
+  const { body } = await setup
+    .owner("get", "/api/mcp-configuration")
+    .expect(200);
+  expect(
+    Object.fromEntries(
+      body.tokens.map((t: { name: string; commentAccess: string }) => [
+        t.name,
+        t.commentAccess,
+      ]),
+    ),
+  ).toMatchObject({
+    Claude: "write",
+    Reviewer: "read",
+    Both: "manage",
+    Guest: "read",
+    Write: "write",
+    Plain: "none",
+  });
 });
 
 it("keeps everything an agent writes away from guests", async () => {

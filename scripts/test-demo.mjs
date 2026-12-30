@@ -51,6 +51,7 @@ try {
     await expect(button("Sign out")).toHaveCount(0);
     await button("Settings").click();
     await expect(page.getByLabel("Token name")).toBeDisabled();
+    await expect(page.getByLabel("Comment access")).toBeDisabled();
     await expect(page.getByLabel("MCP URL", { exact: true })).toHaveValue(
       "https://demo.invalid/mcp",
     );
@@ -58,7 +59,7 @@ try {
     await expect(button("Create token")).toBeDisabled();
     await expect(page.getByText("Editor (demo)")).toBeVisible();
     await expect(
-      page.getByText("Review assistant (demo) · Guest feedback"),
+      page.getByText("Review assistant (demo) · Read all comments"),
     ).toBeVisible();
     await expect(button("Revoke")).toHaveCount(2);
     for (const revoke of await button("Revoke").all())

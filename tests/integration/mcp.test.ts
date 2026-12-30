@@ -490,7 +490,7 @@ describe("MCP Streamable HTTP", () => {
 });
 it("navigates and moves by path, and exposes only guest feedback with explicit consent", async () => {
   const client = await connectClient();
-  const secret = application.sessions.addToken("Reviewer", undefined, true);
+  const secret = application.sessions.addToken("Reviewer", undefined, "guest");
   const reviewer = await connectClient(secret.bearerToken);
   try {
     async function call(name: string, args: Record<string, unknown>) {
@@ -531,5 +531,83 @@ it("navigates and moves by path, and exposes only guest feedback with explicit c
   } finally {
     await client.close();
     await reviewer.close();
+  }
+});
+
+it("scopes comment review to the token and artifact without clearing owner unread counts", async () => {
+  const create = (slug: string) =>
+    application.artifacts.createArtifact({
+      title: slug,
+      slug,
+      file: { originalName: "note.md", contents: Buffer.from("Chart") },
+    });
+  const { id } = await create("report");
+  const other = await create("other");
+  const { comments, sessions } = application;
+  const note = comments.add(id, "owner", "Owner", "Verify", {
+    quote: "Chart",
+    prefix: "",
+    suffix: "",
+  });
+  const guest = comments.add(id, "guest", "Alex", "Update this");
+  const shownToGuests = comments.list(id);
+  const issue = (level: "none" | "read" | "write" | "manage") =>
+    connectClient(sessions.issueToken(level, level).bearerToken);
+  const none = await issue("none"),
+    reader = await issue("read"),
+    writer = await issue("write"),
+    manager = await issue("manage");
+  try {
+    type ToolCall = { name: string; arguments: Record<string, unknown> };
+    const read = async (client: Client, args = {}) => {
+      const { comments: found } = responseJson(
+        await client.callTool({
+          name: "list_comments",
+          arguments: { id, ...args },
+        }),
+      );
+      return (found as { body: string }[]).map((comment) => comment.body);
+    };
+    const reply = (threadId: string, artifact = id, body = "Updated") => ({
+      name: "reply_to_comment",
+      arguments: { id: artifact, threadId, body },
+    });
+    const resolve = (threadId: string, artifact = id, resolved = true) => ({
+      name: "resolve_comment",
+      arguments: { id: artifact, threadId, resolved },
+    });
+    const refused = async (client: Client, call: ToolCall) =>
+      (await client.callTool(call)).isError;
+
+    expect(await read(none)).toEqual(["Verify"]);
+    expect(await read(writer)).toEqual(["Verify"]);
+    expect(await read(reader)).toEqual(["Verify", "Update this"]);
+    for (const tool of [reply, resolve]) {
+      for (const client of [none, reader])
+        expect(await refused(client, tool(note.id))).toBe(true);
+      // Not told apart from a comment that does not exist.
+      expect(await refused(writer, tool(guest.id))).toBe(true);
+      expect(await refused(manager, tool(guest.id, other.id))).toBe(true);
+      expect(await refused(writer, tool(note.id))).toBeFalsy();
+    }
+    expect(await refused(manager, reply(guest.id, id, " "))).toBe(true);
+    expect(await refused(manager, reply(guest.id))).toBeFalsy();
+    expect(await read(manager, { resolved: true })).toEqual([
+      "Verify",
+      "Updated",
+    ]);
+    expect(await read(manager, { resolved: false })).toEqual([
+      "Update this",
+      "Updated",
+    ]);
+    await manager.callTool(resolve(note.id, id, false));
+    expect(await read(manager, { resolved: true })).toEqual([]);
+
+    expect(comments.list(id)).toEqual(shownToGuests);
+    expect(application.artifacts.getArtifact(id)?.unread).toBe(1);
+  } finally {
+    await Promise.all(
+      [none, reader, writer, manager].map((client) => client.close()),
+    );
   }
 });

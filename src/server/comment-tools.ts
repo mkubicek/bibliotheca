@@ -52,9 +52,13 @@ export function registerCommentTools(
           .datetime()
           .optional()
           .describe("Only comments created after this time"),
+        resolved: z
+          .boolean()
+          .optional()
+          .describe("false for open threads only, true for resolved ones"),
       },
     },
-    async ({ id, since }) => {
+    async ({ id, since, resolved }) => {
       const selected = id
         ? [artifacts.getArtifact(id)].filter((artifact) => artifact !== null)
         : artifacts.listArtifacts();
@@ -63,13 +67,18 @@ export function registerCommentTools(
       // Without the permission, a thread a guest started is left out whole:
       // replies in it could repeat what the guest wrote.
       const visible = (all: ThreadComment[]) => {
-        const hidden = new Set(
-          feedback
-            ? []
-            : all.filter((c) => c.authorType === "guest").map((c) => c.id),
+        const threads = new Set(
+          all
+            .filter(
+              (c) =>
+                c.id === c.threadId &&
+                (feedback || c.authorType !== "guest") &&
+                (resolved === undefined || c.resolved === resolved),
+            )
+            .map((c) => c.id),
         );
         return all.filter(
-          (c) => !hidden.has(c.threadId) && (!since || c.createdAt > since),
+          (c) => threads.has(c.threadId) && (!since || c.createdAt > since),
         );
       };
       const found = selected
@@ -103,6 +112,13 @@ export function registerCommentTools(
       return refuse(code ?? "comment_failed", message ?? "Comment failed");
     }
   }
+  /** The comment that began a thread, unless this caller may not see it. */
+  const thread = (artifactId: string, threadId: string) => {
+    const root = artifacts.getArtifact(artifactId)
+      ? comments.threads(artifactId).find((comment) => comment.id === threadId)
+      : undefined;
+    return root?.authorType === "guest" && !feedback ? undefined : root;
+  };
   const body = z.string().min(1).max(5000);
   const needsDecision = z
     .boolean()
@@ -188,7 +204,7 @@ export function registerCommentTools(
     {
       title: "Reply to a comment",
       description:
-        "Answer in a thread from list_comments, for example to say what you changed. Guests never see replies. The owner resolves threads. " +
+        "Answer in a thread from list_comments, for example to say what you changed. Guests never see replies. " +
         "Please say which model you are: send model, and effort if you know it, so the owner can tell comments apart.",
       inputSchema: {
         id: z.string().uuid().describe("The artifact"),
@@ -201,12 +217,7 @@ export function registerCommentTools(
     },
     async (input) =>
       guarded(async () => {
-        const root = artifacts.getArtifact(input.id)
-          ? comments
-              .threads(input.id)
-              .find((comment) => comment.id === input.threadId)
-          : undefined;
-        if (!root || (root.authorType === "guest" && !feedback))
+        if (!thread(input.id, input.threadId))
           return refuse("comment_not_found", "Comment not found");
         comments.reply(
           input.id,
@@ -216,6 +227,35 @@ export function registerCommentTools(
           input.needsDecision,
         );
         return link(input.id, input.threadId);
+      }),
+  );
+
+  server.registerTool(
+    "resolve_comment",
+    {
+      title: "Resolve a comment",
+      description:
+        "Mark a thread from list_comments as resolved once it is dealt with, or reopen it with resolved=false. " +
+        "Only the owner can close a thread that waits for a decision. Guests never see whether a thread is resolved.",
+      inputSchema: {
+        id: z.string().uuid().describe("The artifact"),
+        threadId: z.string().uuid(),
+        resolved: z.boolean().default(true),
+      },
+      annotations: { destructiveHint: false, idempotentHint: true },
+    },
+    async ({ id, threadId, resolved }) =>
+      guarded(async () => {
+        const root = thread(id, threadId);
+        if (!root) return refuse("comment_not_found", "Comment not found");
+        // Otherwise an agent could take its question off the owner's list.
+        if (root.needsDecision)
+          return refuse(
+            "decision_pending",
+            "This thread waits for the owner's decision",
+          );
+        comments.resolve(id, threadId, resolved);
+        return link(id, threadId);
       }),
   );
 }

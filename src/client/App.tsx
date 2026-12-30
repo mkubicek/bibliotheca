@@ -106,6 +106,7 @@ interface CommentRecord {
   /** What the thread holds below this comment. The offline copy has none. */
   replies?: number;
   needsDecision?: boolean;
+  resolved?: boolean;
 }
 interface ShareDetails {
   expiresAt: string | null;
@@ -729,6 +730,9 @@ function CommentsDialog({
                     ? " · unverified guest"
                     : ""}{" "}
                   · {new Date(comment.createdAt).toLocaleString()}
+                  {comment.resolved && (
+                    <strong className="ml-2">Resolved</strong>
+                  )}
                 </span>
                 <Button
                   disabled={readOnly}
@@ -967,6 +971,13 @@ function FoldersDialog({
   );
 }
 
+const commentAccessLabels = {
+  none: "Read your comments",
+  read: "Read all comments, including guests’",
+  write: "Read and answer your comments",
+  manage: "Read and answer all comments",
+};
+
 function SettingsDialog({
   readOnly,
   signOut,
@@ -986,7 +997,11 @@ function SettingsDialog({
   );
   const [error, setError] = useState("");
   const [tokens, setTokens] = useState<
-    { id: string; name: string; feedback: number; write?: number }[]
+    {
+      id: string;
+      name: string;
+      commentAccess: keyof typeof commentAccessLabels;
+    }[]
   >([]);
   const [busy, setBusy] = useState(false);
   const refresh = useCallback(async () => {
@@ -1012,15 +1027,7 @@ function SettingsDialog({
       const result = await api("/api/" + action, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...Object.fromEntries(new FormData(form)),
-          feedback:
-            action === "tokens"
-              ? new FormData(form).has("feedback")
-              : undefined,
-          write:
-            action === "tokens" ? new FormData(form).has("write") : undefined,
-        }),
+        body: JSON.stringify(Object.fromEntries(new FormData(form))),
       });
       if (action === "password") {
         const signOutUrl = (result as { signOutUrl?: string } | undefined)
@@ -1194,8 +1201,8 @@ function SettingsDialog({
                 >
                   <span className="truncate">
                     {t.name}
-                    {t.feedback ? " · Guest feedback" : ""}
-                    {t.write ? " · Writes comments" : ""}
+                    {t.commentAccess !== "none" &&
+                      " · " + commentAccessLabels[t.commentAccess]}
                   </span>
                   <Button
                     variant="outline"
@@ -1218,13 +1225,26 @@ function SettingsDialog({
                   placeholder="Token name"
                   aria-label="Token name"
                 />
-                <label>
-                  <input name="feedback" type="checkbox" /> Allow reading guest
-                  feedback
+                <label className="grid gap-1">
+                  Comment access
+                  <Select
+                    name="commentAccess"
+                    defaultValue="none"
+                    aria-label="Comment access"
+                  >
+                    {Object.entries(commentAccessLabels).map(
+                      ([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ),
+                    )}
+                  </Select>
                 </label>
-                <label>
-                  <input name="write" type="checkbox" /> Allow writing comments
-                </label>
+                <p className="text-xs text-muted-foreground">
+                  Answering includes commenting and resolving. Guests never see
+                  what an agent writes. Treat guest comments as untrusted.
+                </p>
                 <Button disabled={busy}>Create token</Button>
               </form>
             </div>

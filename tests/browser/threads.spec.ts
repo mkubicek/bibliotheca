@@ -38,15 +38,17 @@ test("the owner replies and resolves in the preview; a guest sees neither", asyn
   await expect(guest.getByRole("button", { name: "Reply" })).toHaveCount(0);
 });
 
-test("a token may write comments only when ticked, and a question surfaces", async ({
+test("a token may write comments only when allowed, and a question surfaces", async ({
   owner,
 }) => {
   await publish(owner);
   await owner.getByRole("button", { name: "Settings" }).click();
   await owner.getByLabel("Token name").fill("Writer");
-  await owner.getByLabel("Allow writing comments").check();
+  await owner.getByLabel("Comment access").selectOption("write");
   await owner.getByRole("button", { name: "Create token" }).click();
-  await expect(owner.getByText("Writer · Writes comments")).toBeVisible();
+  await expect(
+    owner.getByText("Writer · Read and answer your comments"),
+  ).toBeVisible();
   const configuration = await owner.locator("pre").first().textContent();
   const token = configuration!.match(/Bearer ([\w-]+)/)![1];
   await owner.keyboard.press("Escape");

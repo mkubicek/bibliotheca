@@ -15,9 +15,11 @@ export const test = base.extend<{
   owner: Page;
   guest: Page;
   singleOrigin: boolean;
+  hostSuffix: string;
 }>({
   singleOrigin: [false, { option: true }],
-  baseURL: async ({ singleOrigin }, use) => {
+  hostSuffix: ["localhost", { option: true }],
+  baseURL: async ({ singleOrigin, hostSuffix }, use) => {
     // Bind first so concurrent tests cannot race for the same loopback port.
     const server = createServer();
     const dataDirectory = await mkdtemp(join(tmpdir(), "bibliotheca-e2e-"));
@@ -29,13 +31,13 @@ export const test = base.extend<{
       if (!address || typeof address === "string")
         throw Error("Missing server port");
       const port = address.port;
-      const adminOrigin = new URL("http://admin.localhost:" + port);
+      const adminOrigin = new URL(`http://admin.${hostSuffix}:${port}`);
       app = await createApplication({
         port,
         adminOrigin,
         contentOrigin: singleOrigin
           ? adminOrigin
-          : new URL("http://content.localhost:" + port),
+          : new URL(`http://content.${hostSuffix}:${port}`),
         dataDirectory,
         adminPassword: password,
         mcpBearerToken: token,

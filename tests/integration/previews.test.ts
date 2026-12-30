@@ -278,3 +278,63 @@ it("withdraws guest download access immediately after artifact deletion", async 
     .set("Host", adminHost)
     .expect(404);
 });
+
+it("requires a one-time grant for HTTP owner forms without Fetch Metadata", async () => {
+  const { application, createHtml } = await setupApplication();
+  const file = await createHtml();
+  const url = new URL(application.sharing.createPreviewGrant(file.id).url);
+  const token = new URLSearchParams(url.hash.slice(1)).get("preview")!;
+  const { embeddedGrant: grant } = application.sharing.exchangePreviewGrant(
+    file.slug,
+    token,
+  );
+  const submit = () =>
+    request(application.app)
+      .post(url.pathname + "/preview-content")
+      .set("Host", contentHost)
+      .set("Origin", "null");
+  await submit().send({ grant }).expect(400);
+  await submit()
+    .set("Origin", "http://unrelated.test")
+    .type("form")
+    .send({ grant })
+    .expect(400);
+  await submit()
+    .set("Sec-Fetch-Dest", "document")
+    .type("form")
+    .send({ grant })
+    .expect(400);
+  await submit()
+    .type("form")
+    .send({ grant })
+    .expect(200)
+    .expect("Content-Security-Policy", /sandbox allow-scripts/);
+  await submit().type("form").send({ grant }).expect(404);
+});
+
+it("binds HTTP previews to the session and honors share revocation", async () => {
+  const { application, createHtml, enableShare, exchangeShare } =
+    await setupApplication();
+  const file = await createHtml();
+  const share = await enableShare(file.id, false);
+  const { content, path, csrfToken } = await exchangeShare(share.url);
+  const other = await exchangeShare(share.url);
+  const render = (token: string) =>
+    content
+      .post(path + "/preview-content")
+      .set("Host", contentHost)
+      .set("Origin", "null")
+      .type("form")
+      .send({ csrfToken: token });
+  await content
+    .get(path + "/content")
+    .set("Host", contentHost)
+    .expect(302)
+    .expect("Location", path);
+  await render(other.csrfToken).expect(403);
+  await render(csrfToken)
+    .expect(200)
+    .expect("Content-Security-Policy", /sandbox allow-scripts/);
+  application.sharing.revokeShare(file.id);
+  await render(csrfToken).expect(404);
+});

@@ -8,6 +8,9 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 
+export const commentAccessLevels = ["none", "guest", "read", "manage"] as const;
+export type CommentAccess = (typeof commentAccessLevels)[number];
+
 export interface AdminSession {
   tokenHash: string;
   csrfToken?: string;
@@ -78,23 +81,28 @@ export class AdminSessionService {
   listTokens() {
     return this.database
       .prepare(
-        "SELECT id,name,feedback,created_at AS createdAt FROM access_tokens ORDER BY created_at",
+        "SELECT id,name,comment_access AS commentAccess,comment_access != 'none' AS feedback,created_at AS createdAt FROM access_tokens ORDER BY created_at",
       )
       .all();
   }
 
-  canReadFeedback(digest: string) {
-    return !!this.database
-      .prepare("SELECT feedback FROM access_tokens WHERE digest=?")
-      .get(digest)?.feedback;
+  commentAccess(digest: string): CommentAccess {
+    const row = this.database
+      .prepare("SELECT comment_access FROM access_tokens WHERE digest=?")
+      .get(digest) as { comment_access: CommentAccess } | undefined;
+    return row?.comment_access ?? "none";
   }
-  addToken(name: string, token = randomToken(), feedback = false) {
+  addToken(
+    name: string,
+    token = randomToken(),
+    commentAccess: CommentAccess = "none",
+  ) {
     const id = randomUUID();
     this.database
       .prepare(
-        "INSERT INTO access_tokens(id,name,digest,created_at,feedback) VALUES (?,?,?,?,?)",
+        "INSERT INTO access_tokens(id,name,digest,created_at,comment_access) VALUES (?,?,?,?,?)",
       )
-      .run(id, name, hash(token), new Date().toISOString(), Number(feedback));
+      .run(id, name, hash(token), new Date().toISOString(), commentAccess);
     return { id, bearerToken: token };
   }
 

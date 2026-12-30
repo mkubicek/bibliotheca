@@ -15,7 +15,7 @@ import {
   type ArtifactRepository,
 } from "./artifacts.js";
 import { FixedWindowRateLimiter, type AdminSession } from "./auth.js";
-import type { AgentSessions } from "./agent-permissions.js";
+import { tokenAccessLevels, type AgentSessions } from "./agent-permissions.js";
 import type { ThreadedComments } from "./threads.js";
 import { SharingService } from "./sharing.js";
 import {
@@ -244,19 +244,24 @@ export function createAdminApi(
 
   router.use(express.json({ limit: "64kb", strict: true }));
   router.post("/tokens", (request, response) => {
-    const { name, feedback, write } = parse(
+    const { name, feedback, write, commentAccess } = parse(
       z
         .object({
           name: z.string().trim().min(1).max(64),
           feedback: z.boolean().optional(),
           write: z.boolean().optional(),
+          commentAccess: z.enum(tokenAccessLevels).optional(),
         })
         .strict(),
       request.body,
     );
-    const token = sessions.addToken(name, undefined, feedback);
-    if (write) sessions.allowCommenting(token.id);
-    response.status(201).json(token);
+    const reading = feedback ? "read" : "none";
+    const writing = feedback ? "manage" : "write";
+    response
+      .status(201)
+      .json(
+        sessions.issueToken(name, commentAccess ?? (write ? writing : reading)),
+      );
   });
   router.delete("/tokens/:id", (request, response) => {
     sessions.revokeToken(request.params.id);

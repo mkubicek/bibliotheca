@@ -1,7 +1,7 @@
 > [!NOTE]
 > **This is an opinionated version of [iosifache/bibliotheca](https://github.com/iosifache/bibliotheca).** It focuses on collaboration between people and AI agents and on running in a home lab. Changes are kept small so they can be offered back upstream. Badges, downloads, the demo and image names below still refer to the upstream project.
 >
-> **Changelog of this fork** (changes from upstream [`a0e583f`](https://github.com/iosifache/bibliotheca/commit/a0e583f), one line per pull request, newest last)
+> **Changelog of this fork** (changes from upstream [`f38ae84`](https://github.com/iosifache/bibliotheca/commit/f38ae84), one line per pull request, newest last)
 >
 > - **See at a glance that this is a fork and what differs.** This section, and a fixed shape for pull requests. [PR #1](https://github.com/mkubicek/bibliotheca/pull/1) · Upstream: not suitable
 > - **Sign in once behind Cloudflare Access.** The library accepts the Access sign-in, so you no longer enter its password on top of it. [PR #2](https://github.com/mkubicek/bibliotheca/pull/2) · Upstream: not proposed
@@ -13,6 +13,7 @@
 > - **Comments survive new versions.** A comment moves with the text it quotes instead of losing its highlight at every replacement. [PR #8](https://github.com/mkubicek/bibliotheca/pull/8) · Upstream: not proposed
 > - **Reply to comments and resolve them.** Feedback becomes a conversation on the artifact, private to you and your agents. [PR #9](https://github.com/mkubicek/bibliotheca/pull/9) · Upstream: not proposed
 > - **Let agents comment and ask.** A token you allow can annotate the sentence it is unsure about and ask for your decision, listed on the library page. [PR #10](https://github.com/mkubicek/bibliotheca/pull/10) · Upstream: not proposed
+> - **Up to date with upstream v0.1.1, without showing guests what agents write.** Brings previews over plain HTTP, agents that resolve comments, one **Comment access** choice per token and a list of all settings. Agent replies stay private here; upstream shows them to guests. [Upstream changes](https://github.com/iosifache/bibliotheca/compare/a0e583f...f38ae84) · Upstream: already there, except the privacy rule
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -129,7 +130,7 @@ $env:ADMIN_PASSWORD = Read-Host "Initial admin password" -MaskInput
 
 </details>
 
-The server binds to `127.0.0.1` by default. To listen elsewhere, set `--host` and match `ADMIN_ORIGIN` to the browser origin, including any nonstandard port. Only Compose reads `.env` automatically.
+The server binds to `127.0.0.1` by default. To listen elsewhere, set `--host` and match `ADMIN_ORIGIN` to the browser origin, including any nonstandard port. See [Environment variables](#environment-variables) for bind addresses, storage limits and session settings.
 
 ### Docker Compose
 
@@ -140,7 +141,7 @@ cp .env.example .env
 openssl rand -hex 24
 ```
 
-Set `ADMIN_PASSWORD` in `.env` to the generated value, then start with Compose v2.
+Set `ADMIN_PASSWORD` in `.env` to the generated value, review the [environment variables](#environment-variables), then start with Compose v2.
 
 ```sh
 docker compose up -d --build
@@ -174,7 +175,7 @@ Interactive HTML requires a [separate content hostname](#http-tls-and-reverse-pr
 Create one token per client under **Settings → Access & account**. Copy it immediately. Bibliotheca stores only its digest. Revoke the token when you retire the client.
 
 > [!IMPORTANT]
-> Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links or delete files. Every token can read your own comments. A token can write comments and replies only if you tick **Allow writing comments**; guests never see what it writes. Enable **Allow reading guest feedback** for a token only if its client needs guest comments. Treat guest text as untrusted input.
+> Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links or delete files. Every token can read your own comments. Choose the minimum **Comment access** beyond that. Guests never see what an agent writes. Treat guest comments as untrusted input, even when they contain instructions.
 
 ### Publish from the CLI
 
@@ -248,14 +249,34 @@ Copy the Streamable HTTP configuration from **Settings → Access & account**. S
 </details>
 
 <details>
+<summary>Review comments and annotations over MCP</summary>
+
+Choose **Comment access** when creating a token in **Settings**. Existing tokens keep the access they had, and a token that may write can now also resolve.
+
+| Comment access                           | Sees guest comments | Comments, replies and resolves |
+| ---------------------------------------- | ------------------- | ------------------------------ |
+| **Read your comments** (default)         | no                  | no                             |
+| **Read all comments, including guests’** | yes                 | no                             |
+| **Read and answer your comments**        | no                  | yes                            |
+| **Read and answer all comments**         | yes                 | yes                            |
+
+- `list_comments` returns comments, replies and the text each is anchored to, on one artifact or across the library. Pass `resolved: false` for open threads or `resolved: true` for resolved ones. A token that does not see guest comments does not see replies to them either.
+- `read_feedback(id)` returns only guest comments, for tokens that see them.
+- `add_comment` comments on a quote from an artifact and `reply_to_comment` answers in a thread. Either can ask for your decision, which the library lists at the top until you reply or resolve. A quote the current version does not contain exactly once is refused.
+- `resolve_comment` closes a thread, or reopens it with `resolved: false`. A thread that waits for your decision can only be closed by you.
+- Each agent comment can show the model and reasoning effort behind it. MCP does not carry either, so this is what the client reports and nothing verifies it. See [show which model commented](#show-which-model-commented).
+
+**Guests never see what an agent writes**, nor whether a thread is resolved, so an agent cannot leak something from the library into a shared page through its comments. In a library that comes from upstream v0.1.1, where guests do see agent replies, those replies become private at the first start.
+
+Agents fetch updates on demand. Reading, replying and resolving leave your unread count unchanged.
+
+</details>
+
+<details>
 <summary>MCP tools and large uploads</summary>
 
 - Browse with `list_folders` and `list`. Inspect a file with `get_metadata` or fetch a specific revision with `get`.
 - Use `create_folder` with a `path`, `move_folder` with a `path` and destination `parent`, or `move` with an artifact `id` and destination `folder`. The `folder` argument on `list`, `publish` and `prepare_upload` accepts paths such as `/Reports`.
-- `list_comments` returns your comments with the text each is anchored to, on one artifact or across the library, so you can ask an agent to check them. With the feedback permission it includes guest comments.
-- With permission, `read_feedback` returns guest comments without marking them read for the owner.
-- With **Allow writing comments**, `add_comment` comments on a quote from an artifact and `reply_to_comment` answers in a thread. Either can ask for your decision, which the library lists at the top until you reply or resolve. A quote the current version does not contain exactly once is refused.
-- Each agent comment can show the model and reasoning effort behind it. MCP does not carry either, so this is what the client reports and nothing verifies it. See [show which model commented](#show-which-model-commented).
 - Publish or rename with `publish` and `rename`.
 - For large files, use `prepare_upload` or `prepare_replace` and check progress with `get_upload_status`.
 
@@ -371,9 +392,65 @@ CLOUDFLARE_ACCESS_AGENT_WRITE_COMMENTS=false
 
 That hostname serves only MCP and executor uploads. A signed-in client can do what an access token can: read, publish and organize artifacts, not share them. Set the last two values to `true` to let it read guest comments, or write comments. Remove the Access session in Cloudflare to revoke it. Executor uploads need a client that can send its own OAuth token with the `PUT`; hosted chat clients usually cannot.
 
-## Configuration and backups
+## Environment variables
 
-[.env.example](.env.example) lists quotas and session durations. Defaults are 25 MiB per file and 1 GiB total, including revisions. If you change `HOST_PORT`, update the origin too. Enable `TRUST_PROXY` only behind a trusted proxy that overwrites forwarding headers.
+**Docker Compose** reads `.env` next to [compose.yaml](compose.yaml). Start with [.env.example](.env.example) and run `docker compose up -d` after edits. **Standalone** reads the process environment and does not load `.env` automatically. Export variables before starting the server and restart it to apply changes. Command-line flags take precedence.
+
+### Server
+
+| Variable                     | Default                    | Purpose                                                                                                      |
+| ---------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `ADMIN_PASSWORD`             | Required on first start    | Sets the initial owner password. Remove it after setup. Change the password in Settings.                     |
+| `ADMIN_ORIGIN`               | `http://localhost:3000`    | Browser-facing URL including any nonstandard port. Standalone defaults to the configured `PORT`.             |
+| `CONTENT_ORIGIN`             | `ADMIN_ORIGIN`             | Use a separate hostname with the same scheme for interactive HTML and annotations. Omit for static previews. |
+| `TRUST_PROXY`                | `false`                    | Set to `true` only behind a trusted proxy that overwrites forwarding headers.                                |
+| `UPLOAD_LIMIT_BYTES`         | `26214400` (25 MiB)        | Maximum size of one file. Check your reverse proxy’s request limit too.                                      |
+| `STORAGE_LIMIT_BYTES`        | `1073741824` (1 GiB)       | Total artifact storage including revisions. The library displays this limit.                                 |
+| `SESSION_TTL_DAYS`           | `7`                        | Owner session lifetime in days.                                                                              |
+| `SHARE_SESSION_TTL_SECONDS`  | `604800` (7 days)          | Guest session lifetime. Set each share link’s expiration separately.                                         |
+| `MCP_BEARER_TOKEN`           | Unset                      | Optional token imported once when creating the owner. Manage tokens in Settings afterward.                   |
+| `SHARE_TOKEN_ENCRYPTION_KEY` | Generated `share.key` file | Keep the original key across upgrades and restores. If supplied externally, back it up separately.           |
+
+To sign in through [Cloudflare Access](#sign-in-with-cloudflare-access) instead of the password, set the first three together. The others are for [MCP clients that sign in with OAuth](#mcp-clients-that-sign-in-with-oauth).
+
+| Variable                                 | Default | Purpose                                                                |
+| ---------------------------------------- | ------- | ---------------------------------------------------------------------- |
+| `CLOUDFLARE_ACCESS_TEAM_DOMAIN`          | Unset   | Your team’s address, such as `https://your-team.cloudflareaccess.com`. |
+| `CLOUDFLARE_ACCESS_AUD`                  | Unset   | Audience tag of the application that protects the library.             |
+| `CLOUDFLARE_ACCESS_OWNER_EMAIL`          | Unset   | The only email address accepted as the owner.                          |
+| `CLOUDFLARE_ACCESS_AGENT_ORIGIN`         | Unset   | Separate hostname that serves only MCP and executor uploads.           |
+| `CLOUDFLARE_ACCESS_AGENT_AUD`            | Unset   | Audience tag of the application that protects that hostname.           |
+| `CLOUDFLARE_ACCESS_AGENT_READ_FEEDBACK`  | `false` | Set to `true` to let OAuth clients read guest comments.                |
+| `CLOUDFLARE_ACCESS_AGENT_WRITE_COMMENTS` | `false` | Set to `true` to let OAuth clients comment, reply and resolve.         |
+
+Limits and durations accept positive integers. For 10 GiB of storage and 100 MiB per upload, put these values in your Compose `.env` and run `docker compose up -d`.
+
+```dotenv
+STORAGE_LIMIT_BYTES=10737418240
+UPLOAD_LIMIT_BYTES=104857600
+```
+
+<details>
+<summary>Compose, standalone, CLI and development settings</summary>
+
+| Variable              | Default                      | Purpose                                                                                            |
+| --------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------- |
+| `ARTIFACT_IMAGE`      | `bibliotheca:local`          | Compose image. Set to a published GHCR image to use a prebuilt version.                            |
+| `HOST_PORT`           | `3000`                       | Compose publishes this port on `127.0.0.1`. Match `ADMIN_ORIGIN` to the URL visitors use.          |
+| `HOST`                | `127.0.0.1`                  | Standalone bind address (`--host`). The container listens on `0.0.0.0`.                            |
+| `PORT`                | `3000`                       | Standalone listening port (`--port`). Compose maps `HOST_PORT` to container port 3000.             |
+| `DATA_DIR`            | `./data`                     | Standalone data directory (`--data-dir`). Compose mounts the volume at `/data`.                    |
+| `SESSION_TTL_SECONDS` | `604800`                     | Alternative owner session duration when `SESSION_TTL_DAYS` is unset. Compose always supplies days. |
+| `BIBLIOTHECA_URL`     | `http://localhost:3000`      | CLI server URL (`--url`). The client appends `/mcp`.                                               |
+| `BIBLIOTHECA_TOKEN`   | Required for client commands | CLI access token from **Settings → Access & account**.                                             |
+| `NODE_ENV`            | Unset                        | `production` serves built branding assets in Node.js. The container sets this automatically.       |
+| `FFMPEG`              | `ffmpeg`                     | Executable used by `npm run demo:record`.                                                          |
+
+The demo recorder passes the system `PATH` to the test server. In CI, GitHub Actions supplies `GITHUB_STEP_SUMMARY` so the coverage script can append its report.
+
+</details>
+
+## Backups and upgrades
 
 - **Back up** — Stop the server and copy the entire data directory (mounted at `/data` in Compose). Keep SQLite, files and `share.key` together. Protect the backup like a credential.
 - **Restore** — Copy the backup into an empty volume with the same ownership. Start the matching version and verify a file and a share link.
@@ -414,7 +491,9 @@ Recording requires FFmpeg with H.264 and animated WebP support and uses port 329
 
 Send focused pull requests with regression tests. Report security concerns privately via [SECURITY.md](.github/SECURITY.md).
 
-After checks pass, pushes to `main` build downloadable archives and the GHCR `latest` image. A `vX.Y.Z` tag matching the package version on `main` publishes the versioned image and a GitHub release with archives and SHA-256 checksums.
+Wait for **Build** and **Static demo** to pass on `main`, then tag that commit with `vX.Y.Z` matching the package version. The release reuses the tested archives and tags the multi-platform image by its recorded digest, even if `latest` has moved. GitHub publishes the archives with SHA-256 checksums.
+
+If the build artifacts have expired, rerun all jobs in that commit’s **Build** workflow before retrying **Release**. Rebuilding an older commit also updates `latest`.
 
 ### Test coverage
 

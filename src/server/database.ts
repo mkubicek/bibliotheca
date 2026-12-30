@@ -195,6 +195,17 @@ const migrations = [
   UPDATE comments SET seen=1;
   ALTER TABLE access_tokens ADD COLUMN feedback INTEGER NOT NULL DEFAULT 0;
   `,
+  `
+  ALTER TABLE access_tokens ADD COLUMN comment_access TEXT NOT NULL DEFAULT 'none'
+    CHECK (comment_access IN ('none', 'guest', 'read', 'manage'));
+  UPDATE access_tokens SET comment_access='guest' WHERE feedback=1;
+  ALTER TABLE access_tokens DROP COLUMN feedback;
+
+  ALTER TABLE comments ADD COLUMN reply_to TEXT REFERENCES comments(id) ON DELETE SET NULL;
+  ALTER TABLE comments ADD COLUMN resolved_at TEXT;
+  ALTER TABLE comments ADD COLUMN agent_reply INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX comments_reply_to_idx ON comments(reply_to);
+  `,
 ];
 
 function databasePath(dataDirectory: string): string {

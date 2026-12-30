@@ -58,7 +58,7 @@ it("rejects unknown hosts and keeps admin, MCP, and content routes separated", a
   ).toBe(200);
 });
 
-it("sets separate production host-only secure cookies", async () => {
+it("enforces host-only secure cookies and requires iframe metadata on HTTPS", async () => {
   const secureDirectory = await fs.mkdtemp(
     path.join(os.tmpdir(), "artifact-secure-cookies-"),
   );
@@ -118,6 +118,17 @@ it("sets separate production host-only secure cookies", async () => {
     expect(contentCookie).toContain("Secure");
     expect(contentCookie).toContain("SameSite=Strict");
     expect(contentCookie).not.toMatch(/Domain=/i);
+
+    await request(secureApplication.app)
+      .post("/a/secure-share/preview-content")
+      .set("Host", "content.example.test")
+      .set("Origin", "null")
+      .type("form")
+      .send({ grant: "a".repeat(43) })
+      .expect(400)
+      .expect(({ body }) =>
+        expect(body.error.code).toBe("invalid_preview_target"),
+      );
 
     const adminCookieOnContent = await request(secureApplication.app)
       .get("/a/secure-share/meta")

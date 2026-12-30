@@ -580,6 +580,10 @@ export class CommentRepository {
       for (const comment of ids) mark.run(id, comment);
     })();
   }
+  /**
+   * What guests are shown. Upstream also keeps agent replies in this table;
+   * here they belong in the thread tables, and any that remain are left out.
+   */
   list(artifactId: string): CommentRecord[] {
     const artifact = this.artifacts.getArtifact(artifactId);
     if (!artifact)
@@ -587,7 +591,7 @@ export class CommentRepository {
     return (
       this.database
         .prepare(
-          "SELECT * FROM comments WHERE artifact_id = ? ORDER BY created_at, id",
+          "SELECT * FROM comments WHERE artifact_id = ? AND agent_reply = 0 ORDER BY created_at, rowid",
         )
         .all(artifactId) as unknown as CommentRow[]
     ).map((row) => mapComment(row, artifact.updatedAt));

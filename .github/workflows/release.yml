@@ -4,38 +4,77 @@ on:
     tags: ["v*"]
 permissions:
   contents: read
+  actions: read
 jobs:
   validate:
     runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.source.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Require the package version and a commit on main
         run: |
           test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
           git merge-base --is-ancestor HEAD origin/main
-  build:
+      - name: Find successful main pushes for the tagged commit
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for workflow in build demo; do
+            run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA&status=success" \
+              --jq '.workflow_runs[0].id // empty')
+            if [[ ! "$run_id" =~ ^[0-9]+$ ]]; then
+              echo "::error::No successful $workflow.yml push on main for $GITHUB_SHA. Retry after it passes."
+              exit 1
+            fi
+            echo "$workflow=$run_id" >> "$GITHUB_OUTPUT"
+          done
+  release:
     needs: validate
     permissions:
-      contents: read
-      packages: write
-    uses: ./.github/workflows/build.yml
-  release:
-    needs: build
-    permissions:
+      actions: read
       contents: write
+      packages: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.validate.outputs.build }}
           pattern: bibliotheca-*
-          merge-multiple: true
-          path: packages
-      - name: Publish release with checksums
+          path: artifacts
+      - name: Verify all release inputs and generate checksums
+        id: prepare
+        run: |
+          digest=$(jq -er --arg sha "$GITHUB_SHA" '
+            select(.sha == $sha) | .digest | select(test("^sha256:[0-9a-f]{64}$"))
+          ' artifacts/bibliotheca-image/image.json)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          mkdir packages
+          for target in linux-amd64 linux-arm64 darwin-arm64 windows-amd64; do
+            extension=tar.gz
+            if [[ "$target" == windows-* ]]; then extension=zip; fi
+            archive="artifacts/bibliotheca-$target/bibliotheca-$target.$extension"
+            if [[ ! -s "$archive" ]]; then
+              echo "::error::Missing or empty build archive $archive"
+              exit 1
+            fi
+            cp "$archive" packages/
+          done
+          cd packages
+          sha256sum bibliotheca-* > SHA256SUMS
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Tag the tested image and publish the archives
         working-directory: packages
         env:
           GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.prepare.outputs.digest }}
         run: |
-          sha256sum bibliotheca-* > SHA256SUMS
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create --tag "$image:${GITHUB_REF_NAME#v}" "$image@$DIGEST"
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes SHA256SUMS bibliotheca-*
