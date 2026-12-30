@@ -99,9 +99,10 @@ export function registerCommentTools(
   );
   if (commenter === undefined) return;
   const author = { type: "agent" as const, name: commenter };
-  const link = (artifactId: string, commentId: string) =>
+  const link = (artifactId: string, commentId: string, saved = {}) =>
     reply({
       id: commentId,
+      ...saved,
       url: `${config.adminOrigin.origin}/?view=${artifactId}&comment=${commentId}`,
     });
   async function guarded<T>(work: () => Promise<T>) {
@@ -235,14 +236,19 @@ export function registerCommentTools(
     {
       title: "Resolve a comment",
       description:
-        "Mark a thread from list_comments as resolved once it is dealt with, or reopen it with resolved=false. " +
+        "Mark a thread from list_comments as resolved when the user asks for it or you have done what it asks, or reopen it with resolved=false. " +
         "Only the owner can close a thread that waits for a decision. Guests never see whether a thread is resolved.",
       inputSchema: {
         id: z.string().uuid().describe("The artifact"),
         threadId: z.string().uuid(),
         resolved: z.boolean().default(true),
       },
-      annotations: { destructiveHint: false, idempotentHint: true },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     async ({ id, threadId, resolved }) =>
       guarded(async () => {
@@ -252,10 +258,10 @@ export function registerCommentTools(
         if (root.needsDecision)
           return refuse(
             "decision_pending",
-            "This thread waits for the owner's decision",
+            "Nothing was saved: this thread waits for the owner's decision. Ask the owner to answer or resolve it in the library",
           );
         comments.resolve(id, threadId, resolved);
-        return link(id, threadId);
+        return link(id, threadId, { resolved });
       }),
   );
 }

@@ -171,7 +171,7 @@ it("does not let an agent close its own open question", async () => {
     { type: "owner" },
     "Yes",
   );
-  expect((await resolve()).id).toBe(id);
+  expect(await resolve()).toMatchObject({ id, resolved: true });
   expect(setup.application.comments.threads(setup.artifact.id)).toMatchObject([
     { id, resolved: true },
     { threadId: id, body: "Yes" },
