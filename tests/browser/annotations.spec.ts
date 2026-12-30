@@ -1,4 +1,4 @@
-import { test, expect, publish, share } from "./fixtures";
+import { test, expect, publish, share, pressComment } from "./fixtures";
 
 test("an owner can annotate selected text and a guest sees the saved highlight", async ({
   owner,
@@ -21,6 +21,7 @@ test("an owner can annotate selected text and a guest sees the saved highlight",
     selection?.addRange(range);
     element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   });
+  await pressComment(trustedShell);
   await trustedShell
     .getByPlaceholder("Add an annotation")
     .fill("Selection annotation");

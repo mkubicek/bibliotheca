@@ -27,6 +27,7 @@ export function renderShareShell(sample?: { logo: string; data: unknown }) {
     .comments-panel{width:0;flex:none;overflow:hidden;border-left:0 solid #d9d9d5;background:#f7f7f4;transition:width .2s ease,border-width .2s ease}.comments-open .comments-panel{width:min(390px,42vw);border-left-width:1px}.comments-inner{display:grid;width:min(390px,42vw);height:100%;grid-template-rows:48px minmax(0,1fr) auto}.comments-header{display:flex;align-items:center;justify-content:space-between;padding:0 12px 0 16px;border-bottom:1px solid #deded9}.comments-header h2{margin:0;font-size:.82rem;font-weight:700;letter-spacing:.02em}.icon-button{display:grid;width:30px;height:30px;place-items:center;border:0;border-radius:5px;background:transparent;color:#60646b;cursor:pointer}.icon-button:hover,.icon-button:focus-visible{background:#e8e8e3;color:#17191d;outline:none}.icon-button svg{width:16px;height:16px;stroke:currentColor}
     .comments-list{overflow:auto;padding:4px 16px 20px}.empty{margin:24px 0;color:#777b82;font-size:.82rem}.comment{padding:14px 0;border-bottom:1px solid #e0e0db;white-space:pre-wrap}.comment-meta{margin-bottom:6px;color:#777b82;font:600 .66rem/1.4 ui-monospace,SFMono-Regular,monospace;letter-spacing:.02em}.comment-body{font-size:.84rem;line-height:1.5}${threadShellStyle}.comment.focused{margin:0 -8px;border-left:3px solid #d97706;padding-left:8px;padding-right:8px}.annotation-reference{margin:0 0 8px;border-left:2px solid #737373;padding:6px 8px;background:#e5e5e5;color:#262626;font-size:.72rem;line-height:1.4}.annotation-detached{display:block;margin-top:4px;color:#525252;font:600 .61rem/1.3 ui-monospace,SFMono-Regular,monospace;text-transform:uppercase}.unverified{color:#525252}
     .comment-form,.annotation-form{display:grid;gap:8px;padding:12px 16px 16px;border-top:1px solid #deded9;background:#f1f1ed}.comment-form input,.comment-form textarea,.annotation-form textarea{width:100%;border:1px solid #d0d0ca;border-radius:5px;background:#fff;color:#17191d;font:inherit;font-size:.8rem;outline:none}.comment-form input{height:34px;padding:0 9px}.comment-form textarea,.annotation-form textarea{min-height:68px;padding:8px 9px;resize:vertical}.comment-form input:focus,.comment-form textarea:focus,.annotation-form textarea:focus{border-color:#717780;box-shadow:0 0 0 2px rgba(0,0,0,.12)}.selection-label{color:#777b82;font:600 .64rem/1.3 ui-monospace,SFMono-Regular,monospace;letter-spacing:.05em;text-transform:uppercase}.selection-quote{max-height:80px;overflow:auto;margin:0;border-left:2px solid #737373;padding:7px 9px;background:#e5e5e5;color:#262626;font-size:.76rem;line-height:1.45}.submit{height:34px;border:0;border-radius:5px;background:#17191d;color:#fff;font-size:.78rem;font-weight:650;cursor:pointer}.submit:disabled{cursor:wait;opacity:.55}
+    .form-actions{display:flex;justify-content:flex-end;gap:8px}.form-actions .submit{padding:0 16px}.form-actions .action{font-size:.78rem}.comment.anchored{cursor:pointer}.anchored .annotation-reference:hover{border-left-color:#d97706}
     @media(max-width:720px){.meta{display:none}.action-label{display:none}.action{width:34px;justify-content:center;padding:0}.comments-open .comments-panel{position:absolute;z-index:5;right:0;bottom:0;width:min(100%,390px);height:calc(100% - 48px);box-shadow:-16px 0 40px rgba(0,0,0,.18)}.comments-inner{width:min(100vw,390px)}.type{display:none}}
     ${viewerLayoutStyle}
   </style>
@@ -51,7 +52,7 @@ export function renderShareShell(sample?: { logo: string; data: unknown }) {
         <div class="comments-inner">
           <header class="comments-header"><h2>Comments</h2><button id="commentsClose" class="icon-button" type="button" aria-label="Close comments"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
           <div id="comments" class="comments-list"></div>
-          <form id="annotationForm" class="annotation-form hidden"><span class="selection-label">Selected text</span><blockquote id="selectedQuote" class="selection-quote"></blockquote><textarea id="annotationBody" maxlength="5000" required placeholder="Add an annotation"></textarea><button class="submit" type="submit">Save annotation</button></form>
+          <form id="annotationForm" class="annotation-form hidden"><span class="selection-label">Selected text</span><blockquote id="selectedQuote" class="selection-quote"></blockquote><textarea id="annotationBody" maxlength="5000" required placeholder="Add an annotation"></textarea><div class="form-actions"><button id="annotationCancel" class="action" type="button">Cancel</button><button class="submit" type="submit">Save annotation</button></div></form>
           <form id="commentForm" class="comment-form hidden"><input id="displayName" maxlength="80" required placeholder="Display name (unverified)"><textarea id="commentBody" maxlength="5000" required placeholder="Add a plain-text comment"></textarea><button class="submit" type="submit">Post comment</button></form>
         </div>
       </aside>
@@ -82,6 +83,9 @@ export const shareShellScript = `(() => {
   let pendingSelection = null;
   // Set by a private link to one comment.
   const focusComment = fragment.get("comment");
+  // The comment picked by a link or a click, and whether the list still has to show it.
+  let picked = focusComment;
+  let unseen = Boolean(focusComment);
   if (fragment.get("admin") === "1") document.body.classList.add("admin-embedded");
 
   function showUnavailable() {
@@ -100,23 +104,60 @@ export const shareShellScript = `(() => {
   document.getElementById("commentsClose").addEventListener("click", () => setCommentsOpen(false));
 
   ${threadShellScript}
-  function sendAnnotations() {
+  function sendAnnotations(reveal) {
     const iframe = document.getElementById("preview");
     if (!iframe.contentWindow) return;
     iframe.contentWindow.postMessage({
       type: "bibliotheca:annotations",
+      canAnnotate: Boolean(currentData?.previewGrants?.annotation),
+      reveal: typeof reveal === "string" ? reveal : undefined,
       focus: currentComments.find((item) => item.id === focusComment)?.threadId || focusComment,
       annotations: currentComments
         // A resolved thread is highlighted only when a link asks for it.
-        .filter((item) => item.annotation && !item.annotation.detached && (!item.resolved || item.id === focusComment))
+        .filter((item) => item.annotation && !item.annotation.detached && (!item.resolved || item.id === focusComment || item.id === picked))
         .map((item) => ({ id: item.id, quote: item.annotation.quote, prefix: item.annotation.prefix, suffix: item.annotation.suffix })),
     }, "*");
   }
 
+  function pick(id) {
+    picked = id;
+    for (const section of document.querySelectorAll(".comment"))
+      section.classList.toggle("focused", section.dataset.id === id);
+    document.querySelector(".comment.focused")?.scrollIntoView({ block: "nearest" });
+  }
+
+  function showInDocument(id) {
+    pick(id);
+    // On a phone the panel covers the document, so it makes way.
+    if (getComputedStyle(document.getElementById("commentsPanel")).position === "absolute") setCommentsOpen(false);
+    sendAnnotations(id);
+  }
+
+  function closeAnnotationForm() {
+    pendingSelection = null;
+    document.getElementById("annotationForm").classList.add("hidden");
+  }
+  document.getElementById("annotationCancel").addEventListener("click", closeAnnotationForm);
+
+  addEventListener("keydown", (event) => {
+    if (event.target.tagName !== "TEXTAREA") return;
+    if (event.key === "Escape" && event.target.id === "annotationBody") closeAnnotationForm();
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    const send = event.target.form.querySelector("button[type=submit]");
+    if (!send.disabled) send.click();
+  });
+
   addEventListener("message", (event) => {
     const iframe = document.getElementById("preview");
     const value = event.data;
-    if (event.source !== iframe.contentWindow || value?.type !== "bibliotheca:selection" || !currentData?.previewGrants?.annotation) return;
+    if (event.source !== iframe.contentWindow) return;
+    if (value?.type === "bibliotheca:open" && currentComments.some((item) => item.id === value.id)) {
+      setCommentsOpen(true);
+      pick(value.id);
+      return;
+    }
+    if (value?.type !== "bibliotheca:selection" || !currentData?.previewGrants?.annotation) return;
     if (typeof value.quote !== "string" || typeof value.prefix !== "string" || typeof value.suffix !== "string" || value.quote.length < 1 || value.quote.length > 2000 || value.prefix.length > 200 || value.suffix.length > 200) return;
     pendingSelection = { quote: value.quote, prefix: value.prefix, suffix: value.suffix };
     document.getElementById("selectedQuote").textContent = value.quote;
@@ -156,9 +197,14 @@ export const shareShellScript = `(() => {
     return previewGrant ? response.json() : null;
   }
 
+  function when(value) {
+    return new Date(value).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  }
+
   function renderComments(items) {
     currentComments = items;
     const root = document.getElementById("comments");
+    const scrolled = root.scrollTop;
     document.getElementById("commentCount").textContent = String(items.length);
     root.replaceChildren();
     if (!items.length) {
@@ -174,7 +220,7 @@ export const shareShellScript = `(() => {
       section.className = "comment";
       const meta = document.createElement("div");
       meta.className = "comment-meta";
-      meta.textContent = item.displayName + " · " + new Date(item.createdAt).toLocaleString();
+      meta.textContent = item.displayName + " · " + when(item.createdAt);
       if (item.authorType === "guest") {
         const marker = document.createElement("span");
         marker.className = "unverified";
@@ -189,6 +235,18 @@ export const shareShellScript = `(() => {
         const reference = document.createElement("blockquote");
         reference.className = "annotation-reference";
         reference.textContent = item.annotation.quote;
+        if (!item.annotation.detached) {
+          reference.tabIndex = 0;
+          reference.setAttribute("role", "button");
+          reference.title = "Show in the document";
+          reference.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") showInDocument(item.id);
+          });
+          section.classList.add("anchored");
+          section.addEventListener("click", (event) => {
+            if (!event.target.closest("button,textarea,form,a") && getSelection().isCollapsed) showInDocument(item.id);
+          });
+        }
         if (item.annotation.detached) {
           const detached = document.createElement("span");
           detached.className = "annotation-detached";
@@ -199,12 +257,15 @@ export const shareShellScript = `(() => {
       }
       section.append(body);
       decorateThread(section, item);
+      section.dataset.id = item.id;
+      if (item.id === picked) section.classList.add("focused");
       root.append(section);
-      if (item.id === focusComment) {
-        section.classList.add("focused");
-        setCommentsOpen(true);
-        section.scrollIntoView({ block: "nearest" });
-      }
+    }
+    root.scrollTop = scrolled;
+    if (unseen && root.querySelector(".focused")) {
+      unseen = false;
+      setCommentsOpen(true);
+      root.querySelector(".focused").scrollIntoView({ block: "nearest" });
     }
     sendAnnotations();
   }
@@ -263,7 +324,7 @@ export const shareShellScript = `(() => {
     document.title = data.artifact.title + " · Bibliotheca";
     document.getElementById("title").textContent = data.artifact.title;
     document.getElementById("type").textContent = data.artifact.fileType;
-    document.getElementById("meta").textContent = "Updated " + new Date(data.artifact.updatedAt).toLocaleString();
+    document.getElementById("meta").textContent = "Updated " + when(data.artifact.updatedAt);
     configureActions(data);
     configurePreview(data);
     renderComments(data.comments);

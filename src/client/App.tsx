@@ -513,6 +513,7 @@ function PreviewDialog({
             src={offline ? undefined : `${url}&admin=1&theme=${currentTheme()}`}
             srcDoc={offline ? url : undefined}
             sandbox={offline ? "allow-scripts" : undefined}
+            allow="clipboard-write"
           />
         )}
       </DialogContent>

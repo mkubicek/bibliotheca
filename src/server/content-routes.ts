@@ -205,6 +205,8 @@ export function createContentApp(
         artifact: serializeArtifact(result.artifact),
         comments: comments.threads(result.artifact.id),
         canComment: false,
+        // For the private link to a comment, which opens in the library.
+        libraryUrl: config.adminOrigin.origin,
         previewGrants: {
           embedded: result.embeddedGrant,
           direct: result.directGrant,

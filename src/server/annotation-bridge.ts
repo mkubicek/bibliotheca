@@ -1,6 +1,8 @@
 /**
- * The script every annotatable preview runs. It reports the reader's selection
- * to the frame around it and draws the highlights that frame sends back.
+ * The script every annotatable preview runs. It draws the highlights the frame
+ * around it sends, says which one was clicked, and offers to comment on a
+ * selection where that frame allows it. Selecting alone changes nothing, so
+ * text can still be copied.
  *
  * A viewer can narrow the annotatable text with `data-annotation-root`, mark it
  * `data-annotation-paged` when only one page of it is present at a time, and
@@ -10,14 +12,15 @@
 export const annotationBridge = `<script>(() => {
   "use strict";
   const style = document.createElement("style");
-  style.textContent = "mark[data-artifact-annotation]{background:#d4d4d4;color:inherit;border-radius:2px;padding:0 1px;box-shadow:0 0 0 1px rgba(0,0,0,.14)}";
+  style.textContent = "mark[data-artifact-annotation]{background:rgba(250,204,21,.4);color:inherit;border-radius:2px;padding:0;box-shadow:0 1px 0 #d97706;cursor:pointer}";
   document.head.append(style);
   let annotations = [];
   // The comment a link points at: scroll to it once.
   let focus = null, focused = null, sought = null;
+  let allowed = false, offered = null, offer = null, waiting = 0;
   const root = () => document.querySelector("[data-annotation-root]") || document.body;
 
-  function capture() {
+  function selected() {
     const selection = getSelection();
     if (!selection || selection.rangeCount !== 1 || selection.isCollapsed) return;
     const range = selection.getRangeAt(0);
@@ -31,12 +34,65 @@ export const annotationBridge = `<script>(() => {
     const after = document.createRange();
     after.selectNodeContents(root());
     after.setStart(range.endContainer, range.endOffset);
-    parent.postMessage({
-      type: "bibliotheca:selection",
-      quote,
-      prefix: (before.toString() + raw.slice(0, offset)).slice(-120),
-      suffix: (raw.slice(offset + quote.length) + after.toString()).slice(0, 120),
-    }, "*");
+    return {
+      range,
+      message: {
+        type: "bibliotheca:selection",
+        quote,
+        prefix: (before.toString() + raw.slice(0, offset)).slice(-120),
+        suffix: (raw.slice(offset + quote.length) + after.toString()).slice(0, 120),
+      },
+    };
+  }
+
+  // The button sits in a shadow tree outside the body, so the document's styles
+  // and the annotatable text never see it.
+  // Set as important, so that a document's own rules cannot move or hide it.
+  const put = (name, value) => offer.style.setProperty(name, value, "important");
+
+  function createOffer() {
+    const host = document.createElement("bibliotheca-comment");
+    const shadow = host.attachShadow({ mode: "open" });
+    shadow.innerHTML = "<style>button{font:600 13px/1 system-ui,sans-serif;background:#17191d;color:#fff;border:1px solid #fff6;border-radius:6px;padding:8px 12px;cursor:pointer;box-shadow:0 4px 14px #0005;white-space:nowrap}@media(pointer:coarse){button{min-height:44px;padding:0 18px;font-size:15px}}</style><button type=button>Comment</button>";
+    // Pressing the button must not drop the selection it belongs to.
+    shadow.addEventListener("pointerdown", (event) => event.preventDefault());
+    shadow.addEventListener("mousedown", (event) => event.preventDefault());
+    shadow.querySelector("button").addEventListener("click", () => {
+      if (offered) parent.postMessage(offered.message, "*");
+      withdraw();
+      // The panel shows the quote from here on.
+      getSelection().removeAllRanges();
+    });
+    document.documentElement.append(host);
+    return host;
+  }
+
+  function place() {
+    if (!offered) return;
+    const rects = offered.range.getClientRects();
+    const last = rects[rects.length - 1];
+    if (!last) return withdraw();
+    offer ||= createOffer();
+    put("position", "fixed");
+    put("z-index", "2147483647");
+    put("display", "block");
+    const { width, height } = offer.getBoundingClientRect();
+    const below = last.bottom + 8;
+    const top = below + height > innerHeight ? rects[0].top - height - 8 : below;
+    // Kept on screen while any of the selection is; it leaves with it after that.
+    const visible = last.bottom > 0 && rects[0].top < innerHeight;
+    put("top", (visible ? Math.max(4, Math.min(top, innerHeight - height - 4)) : top) + "px");
+    put("left", Math.max(4, Math.min(last.right - width, document.documentElement.clientWidth - width - 4)) + "px");
+  }
+
+  function withdraw() {
+    offered = null;
+    if (offer) put("display", "none");
+  }
+
+  function consider() {
+    offered = allowed ? selected() || null : null;
+    offered ? place() : withdraw();
   }
 
   function clear() {
@@ -114,9 +170,11 @@ export const annotationBridge = `<script>(() => {
     clear();
     for (const annotation of annotations) highlight(annotation);
     if (!focus) return;
-    const mark = document.querySelector('mark[data-artifact-annotation="' + CSS.escape(focus) + '"]');
-    if (mark) {
-      mark.scrollIntoView({ block: "center" });
+    const marks = document.querySelectorAll('mark[data-artifact-annotation="' + CSS.escape(focus) + '"]');
+    if (marks.length) {
+      marks[0].scrollIntoView({ block: "center" });
+      // A short ring shows which of the highlights was asked for.
+      for (const mark of marks) mark.animate?.([{ boxShadow: "0 0 0 5px #d97706" }, { boxShadow: "0 0 0 0 transparent" }], 900);
       focus = null;
     } else if (sought !== focus && root().hasAttribute("data-annotation-paged")) {
       // It may be on another page, which only the viewer can find.
@@ -131,12 +189,29 @@ export const annotationBridge = `<script>(() => {
     if (event.source !== parent || event.data?.type !== "bibliotheca:annotations" || !Array.isArray(event.data.annotations)) return;
     annotations = event.data.annotations.slice(0, 200).filter((annotation) => annotation
       && ["id", "quote", "prefix", "suffix"].every((key) => typeof annotation[key] === "string"));
+    allowed = event.data.canAnnotate === true;
     if (typeof event.data.focus === "string" && event.data.focus !== focused) focus = focused = event.data.focus;
+    // Asked for by a click, so it is shown however often it was shown before.
+    if (typeof event.data.reveal === "string") {
+      focus = event.data.reveal;
+      sought = null;
+    }
     apply();
+    consider();
   });
   document.addEventListener("bibliotheca:rendered", apply);
-  document.addEventListener("mouseup", () => setTimeout(capture, 0));
-  document.addEventListener("keyup", (event) => {
-    if (event.key === "Shift" || event.key.startsWith("Arrow")) setTimeout(capture, 0);
+  // Touch selections are made without a mouse, so the selection itself is watched.
+  document.addEventListener("selectionchange", () => {
+    clearTimeout(waiting);
+    waiting = setTimeout(consider, 250);
+  });
+  document.addEventListener("mouseup", (event) => {
+    if (!offer || !event.composedPath().includes(offer)) setTimeout(consider, 0);
+  });
+  document.addEventListener("scroll", place, true);
+  addEventListener("resize", place);
+  document.addEventListener("click", (event) => {
+    const mark = event.target.closest?.("mark[data-artifact-annotation]");
+    if (mark && getSelection().isCollapsed) parent.postMessage({ type: "bibliotheca:open", id: mark.dataset.artifactAnnotation }, "*");
   });
 })()</script>`;

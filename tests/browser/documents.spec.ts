@@ -1,4 +1,4 @@
-import { test, expect, publish, share } from "./fixtures";
+import { test, expect, publish, share, pressComment } from "./fixtures";
 import { epub, docx, pdf } from "../documents";
 import { formats } from "../../src/server/documents/formats";
 for (const [type, buffer] of [
@@ -25,6 +25,7 @@ for (const [type, buffer] of [
         selection.addRange(range);
         element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
       });
+      await pressComment(shell);
       await shell.getByPlaceholder("Add an annotation").fill("Check reference");
       await shell.getByRole("button", { name: "Save annotation" }).click();
       await expect(p.locator("mark")).toBeVisible();
@@ -92,6 +93,7 @@ test("pdf text can be annotated, and the highlight follows its page", async ({
     selection.addRange(range);
     element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   });
+  await pressComment(shell);
   await shell.getByPlaceholder("Add an annotation").fill("Which costs?");
   await shell.getByRole("button", { name: "Save annotation" }).click();
   await expect(reader.locator("mark")).toHaveText("Costs grew as well");
@@ -138,6 +140,7 @@ test("a quote is found across different line breaks", async ({
       selection.addRange(range);
       body.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
+  await pressComment(shell);
   await shell.getByPlaceholder("Add an annotation").fill("Across blocks");
   await shell.getByRole("button", { name: "Save annotation" }).click();
   await guest.goto(url);
@@ -167,6 +170,7 @@ test.describe("on a single origin", () => {
         selection.addRange(range);
         element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
       });
+    await pressComment(shell);
     await shell.getByPlaceholder("Add an annotation").fill("Source?");
     await shell.getByRole("button", { name: "Save annotation" }).click();
     await expect(reader.locator("mark")).toHaveText(

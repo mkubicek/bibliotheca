@@ -55,6 +55,7 @@ export const threadShellScript = `
       button.textContent = label;
       button.addEventListener("click", run);
       actions.append(button);
+      return button;
     };
     if (root) {
       action("Reply", () => {
@@ -80,6 +81,16 @@ export const threadShellScript = `
       });
       action(item.resolved ? "Reopen" : "Resolve", () => threadAction({ action: "resolve", threadId: item.id, resolved: !item.resolved }));
     }
+    const copy = action("Copy link", () => {
+      const url = currentData.libraryUrl + "/?view=" + currentData.artifact.id + "&comment=" + item.id;
+      const done = () => {
+        copy.textContent = "Copied";
+        setTimeout(() => (copy.textContent = "Copy link"), 1500);
+      };
+      // Where the clipboard is refused, the link is shown to copy by hand.
+      Promise.resolve(navigator.clipboard?.writeText(url)).then(done, () => prompt("Private link to this comment", url));
+    });
+    copy.title = "Private link: opens this comment for you, signed in";
     // A comment in upstream's table is deleted from the library, as before.
     if (item.authorType === "agent" || !root) action("Delete", () => threadAction({ action: "delete", entryId: item.id }));
     section.append(actions);
