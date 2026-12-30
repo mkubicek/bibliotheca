@@ -1,4 +1,4 @@
-import { test, expect, publish, share } from "./fixtures";
+import { test, expect, publish, share, pressComment } from "./fixtures";
 
 test("the owner replies and resolves in the preview; a guest sees neither", async ({
   owner,
@@ -17,6 +17,7 @@ test("the owner replies and resolves in the preview; a guest sees neither", asyn
     selection.addRange(range);
     element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   });
+  await pressComment(shell);
   await shell.getByPlaceholder("Add an annotation").fill("Is this current?");
   await shell.getByRole("button", { name: "Save annotation" }).click();
 
@@ -107,6 +108,7 @@ test("deleting a comment from the library says which replies go with it", async 
       selection.addRange(range);
       element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
     });
+  await pressComment(shell);
   await shell.getByPlaceholder("Add an annotation").fill("Is this current?");
   await shell.getByRole("button", { name: "Save annotation" }).click();
   await shell.getByRole("button", { name: "Reply", exact: true }).click();

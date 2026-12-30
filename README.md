@@ -21,6 +21,7 @@
 > - **Publish from a hosted chat.** Claude on the web had no way to get a file into the library; HTML and Markdown now go in as text, and `replace` publishes a revision. [PR #15](https://github.com/mkubicek/bibliotheca/pull/15) · Upstream: not proposed
 > - **Upload any file from a hosted chat.** A PDF made by Claude on the web could not reach the library; a secret made for one upload now lets its sandbox send the file. [PR #16](https://github.com/mkubicek/bibliotheca/pull/16) · Upstream: not proposed
 > - **Open artifacts without a waiting screen.** "Checking access…" flashed before every artifact, and a share link loaded the page twice. [PR #20](https://github.com/mkubicek/bibliotheca/pull/20) · Upstream: not proposed
+> - **Comment without the panel getting in the way.** Selecting text opened the comments and moved the document; now a button offers it, highlights and comments lead to each other, and the comment link is in the preview. [PR #21](https://github.com/mkubicek/bibliotheca/pull/21) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -84,7 +85,8 @@ The video starts in the offline demo, then switches to a live server. An agent p
 - **Review changes.** Open **Version history** to preview or download earlier files. Restore creates a new revision and keeps the intervening versions. The storage meter includes history.
 - **Let an agent ask.** A token you allow to write can comment on the sentence it is unsure about and mark it **Needs your decision**, which you see on the library page.
 - **Keep the conversation on the artifact.** Reply to a comment in the preview, and resolve it when it is settled. Replies are private: you and your agents see them, guests with a share link never do.
-- **Point at a comment.** **Copy link to comment** gives a private link that opens the artifact at that comment, turning to its PDF page. It works only in your signed-in browser and grants no access. `list_comments` returns the same link.
+- **Comment on a passage.** Select text in the preview and press **Comment**; ⌘ or Ctrl with Enter saves. A highlight opens its comment, and a comment scrolls to its highlight.
+- **Point at a comment.** **Copy link**, under a comment in the preview, gives a private link that opens the artifact at that comment, turning to its PDF page. It works only in your signed-in browser and grants no access. `list_comments` returns the same link.
 - **Control access.** Copy a private link for your own signed-in browser, or create a guest link with comments. It expires after 14 days unless you pick another time or never. **All shared** lists active links, expiry times and unread feedback. Moving an artifact preserves its links. Replacing or restoring it changes what guests see. A comment follows its quoted text to the new version when that text can be placed unambiguously; otherwise it shows as belonging to a previous version.
 - **Read on any screen.** Choose **System**, **Light** or **Dark** in **Settings → Appearance**. Your browser remembers the choice. Guest links follow the guest’s system theme. HTML runs in a sandbox, Markdown escapes raw HTML, and the current document opens inline. A separate content hostname enables interactive HTML and text annotations. Historical previews disable scripts.
 

@@ -1,4 +1,9 @@
-import { test as base, expect, type Page } from "@playwright/test";
+import {
+  test as base,
+  expect,
+  type FrameLocator,
+  type Page,
+} from "@playwright/test";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -72,6 +77,23 @@ export const test = base.extend<{
     }
   },
 });
+
+/**
+ * Presses the Comment button beside a selection until its form opens: Chrome can
+ * drop a click into a frame that has only just appeared.
+ */
+export async function pressComment(shell: FrameLocator) {
+  const button = shell
+    .frameLocator("#preview")
+    .getByRole("button", { name: "Comment", exact: true });
+  await expect(button).toBeVisible();
+  await expect(async () => {
+    if (await button.isVisible()) await button.click({ timeout: 1000 });
+    await expect(shell.getByPlaceholder("Add an annotation")).toBeVisible({
+      timeout: 2000,
+    });
+  }).toPass();
+}
 
 export async function login(page: Page, secret = password) {
   await page.goto("/");
