@@ -214,4 +214,12 @@ export const annotationBridge = `<script>(() => {
     const mark = event.target.closest?.("mark[data-artifact-annotation]");
     if (mark && getSelection().isCollapsed) parent.postMessage({ type: "bibliotheca:open", id: mark.dataset.artifactAnnotation }, "*");
   });
+  // Saved on a device the page has no address of its own, so a link to a place
+  // in it would leave it for the page around it. Spelled out, it stays.
+  if (location.protocol === "about:") addEventListener("click", (event) => {
+    const href = event.target.closest?.("a[href]")?.getAttribute("href");
+    if (event.defaultPrevented || !href?.startsWith("#")) return;
+    event.preventDefault();
+    location.href = "about:srcdoc" + href;
+  });
 })()</script>`;

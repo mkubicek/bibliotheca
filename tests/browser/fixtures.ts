@@ -5,7 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, type RequestListener, type Server } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,50 @@ import { createApplication } from "../../src/server/app.js";
 export { expect };
 export const password = "browser-fixture-pass";
 export const token = "fixture-bearer-value";
+
+const servers = new Map<string, Server>();
+/** Stops the server, so that nothing a page asks for is answered. */
+export async function disconnect(origin: string) {
+  const server = servers.get(origin)!;
+  const closed = once(server, "close");
+  server.close();
+  server.closeAllConnections();
+  await closed;
+}
+export async function reconnect(origin: string) {
+  const server = servers.get(origin)!;
+  server.listen(Number(new URL(origin).port), "127.0.0.1");
+  await once(server, "listening");
+}
+
+/** Takes requests and never answers. Returns what ends the silence. */
+export function fallSilent(origin: string): () => void {
+  const server = servers.get(origin)!;
+  const listeners = server.listeners("request") as RequestListener[];
+  server.removeAllListeners("request");
+  server.on("request", () => {});
+  return () => {
+    server.removeAllListeners("request");
+    for (const listener of listeners) server.on("request", listener);
+    server.closeAllConnections();
+  };
+}
+
+/** Answers like a proxy whose sign-in expired. Returns where it sends people. */
+export function demandSignIn(origin: string): string {
+  const server = servers.get(origin)!;
+  const [app] = server.listeners("request") as RequestListener[];
+  const signIn = origin.replace("admin.", "sign-in.") + "/";
+  server.removeAllListeners("request");
+  server.on("request", (request, response) => {
+    if (request.headers.host === new URL(origin).host)
+      response.writeHead(302, { Location: signIn }).end();
+    else if (request.headers.host === new URL(signIn).host)
+      response.end("Sign in");
+    else app(request, response);
+  });
+  return signIn;
+}
 
 export const test = base.extend<{
   owner: Page;
@@ -55,6 +99,7 @@ export const test = base.extend<{
         trustProxy: false,
       });
       server.on("request", app.app);
+      servers.set(adminOrigin.origin, server);
       await use(adminOrigin.origin);
     } finally {
       server.closeAllConnections();

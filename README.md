@@ -6,8 +6,6 @@
 > - **See at a glance that this is a fork and what differs.** This section, and a fixed shape for pull requests. [PR #1](https://github.com/mkubicek/bibliotheca/pull/1) · Upstream: not suitable
 > - **Sign in once behind Cloudflare Access.** The library accepts the Access sign-in, so you no longer enter its password on top of it. [PR #2](https://github.com/mkubicek/bibliotheca/pull/2) · Upstream: not proposed
 > - **MCP clients can sign in with OAuth.** Behind Cloudflare Access, clients that cannot send an access token sign in on a hostname of their own. [PR #3](https://github.com/mkubicek/bibliotheca/pull/3), fixed in [PR #18](https://github.com/mkubicek/bibliotheca/pull/18) · Upstream: not proposed
-> - **Publish and review PDF, EPUB and DOCX.** They open in the browser, can be searched by their text and read by agents; EPUB and DOCX can be annotated. [PR #4](https://github.com/mkubicek/bibliotheca/pull/4) · Upstream: not proposed
-> - **MCP clients can sign in with OAuth.** Behind Cloudflare Access, clients that cannot send an access token sign in on a hostname of their own. [PR #3](https://github.com/mkubicek/bibliotheca/pull/3) · Upstream: not proposed
 > - **Publish and review PDF, EPUB and DOCX.** They open in the browser, can be searched by their text and read by agents; EPUB and DOCX can be annotated. [PR #4](https://github.com/mkubicek/bibliotheca/pull/4), fixed in [PR #19](https://github.com/mkubicek/bibliotheca/pull/19) · Upstream: not proposed
 > - **Annotate PDFs.** Select text on a page and comment on it, as with other documents. [PR #5](https://github.com/mkubicek/bibliotheca/pull/5) · Upstream: not proposed
 > - **Ask an agent to check your comments.** Agents can read what you wrote and what it refers to, so you no longer copy it into the chat. [PR #6](https://github.com/mkubicek/bibliotheca/pull/6) · Upstream: not proposed
@@ -24,6 +22,7 @@
 > - **Comment without the panel getting in the way.** Selecting text opened the comments and moved the document; now a button offers it, highlights and comments lead to each other, and the comment link is in the preview. [PR #21](https://github.com/mkubicek/bibliotheca/pull/21) · Upstream: not proposed
 > - **Read PDFs by scrolling.** The preview showed one page with two buttons; pages now follow each other, with the document's contents beside them, page jump and zoom. [PR #22](https://github.com/mkubicek/bibliotheca/pull/22) · Upstream: not proposed
 > - **Find your way around a book.** An EPUB was one long page without its figures; its contents now stand beside the text and its pictures are shown. [PR #23](https://github.com/mkubicek/bibliotheca/pull/23) · Upstream: not proposed
+> - **Read on an iPhone without a connection.** The library opened to an error page on a plane or in a tunnel; added to the Home Screen, it now keeps your documents and comments on the phone. [PR #24](https://github.com/mkubicek/bibliotheca/pull/24) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -111,6 +110,17 @@ The EPUB reader lists the book's contents beside it, marking the place being rea
 Viewers are trusted TypeScript modules compiled into the application. There is no runtime plugin loader. Add the extension and MIME type to `src/server/documents/formats.ts`, then register three functions in `src/server/documents/index.ts`: `validate` (is this really such a file), `preview` (the page to show) and `text` (what a reader can select on it). Uploads, the sandboxed preview, sharing, comments, search and agent access follow from those. The type checker requires a viewer for every format, and another format needs no database migration.
 
 Prefer static, escaped HTML for text readers. The host supplies the annotation bridge, permissions and sandbox. Reserve `scripted` for reviewed, bundled reader code working with inert bytes. It permits JavaScript even on single-origin deployments. Never forward executable document markup. Test rejected inputs, guest rendering and original downloads before enabling a format.
+
+## Reading without a connection
+
+On an iPhone, open the library in Safari, choose **Share → Add to Home Screen** and open it from there once. The header says **Ready offline** when your folders, documents and comments are on the phone. Without a connection the app then opens that copy, marked **Offline**: you can browse, search titles, open documents and read their comments. Changing anything, commenting included, needs a connection.
+
+- The app opens the copy when the server does not answer within a few seconds, and tries again every 15 seconds. If it can open neither, it says why.
+- The copy is updated while the app is open. iOS does not let a web app do this in the background, so open it once before you leave.
+- The newest artifacts are kept first, up to about 300 MB. Older ones are listed but cannot be opened offline.
+- Only the installed app keeps a copy; a browser tab does not. **Sign out** deletes it from the phone.
+- A saved document stays as isolated as a served one: it opens in a sandboxed frame on `CONTENT_ORIGIN`, without access to the library or the network. An installation with a single origin has no such place, so it saves nothing.
+- Service workers need HTTPS, or `localhost`.
 
 ## Setup
 

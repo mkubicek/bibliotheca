@@ -2,7 +2,6 @@ import { isDocument } from "./documents/formats.js";
 import { viewers } from "./documents/index.js";
 import { isSea, getAsset } from "node:sea";
 import express, { type Request, type Response } from "express";
-import { renderMarkdown } from "./markdown.js";
 import { z } from "zod";
 import type { AppConfig } from "./config.js";
 import {
@@ -19,7 +18,8 @@ import {
   serializeArtifact,
 } from "./http.js";
 import { shareShellHtml, shareShellScript } from "./share-shell.js";
-import { annotationBridge } from "./annotation-bridge.js";
+import { artifactPage } from "./artifact-page.js";
+import { registerOfflineFrame } from "./offline-frame.js";
 import { registerThreadRoutes } from "./thread-routes.js";
 import type { ThreadedComments } from "./threads.js";
 
@@ -56,13 +56,6 @@ function parsed<T>(schema: z.ZodType<T>, value: unknown): T {
   if (!result.success)
     throw new ArtifactError("invalid_request", "Request body is invalid");
   return result.data;
-}
-
-function injectAnnotationBridge(source: string): string {
-  const doctype = source.match(/^\s*<!doctype[^>]*>/i);
-  if (!doctype) return `${annotationBridge}${source}`;
-  const insertionPoint = doctype[0].length;
-  return `${source.slice(0, insertionPoint)}${annotationBridge}${source.slice(insertionPoint)}`;
 }
 
 function rawCsp(
@@ -162,6 +155,8 @@ export function createContentApp(
         : "src/client/public";
     response.sendFile(request.path.slice(1), { root });
   });
+
+  registerOfflineFrame(app, config);
 
   app.get("/share-shell.js", (_request, response) => {
     response.setHeader("Content-Type", "text/javascript; charset=utf-8");
@@ -278,38 +273,19 @@ export function createContentApp(
       response.type(artifact.mediaType).send(contents);
       return;
     }
-    if (isDocument(artifact.fileType)) {
-      const viewer = viewers[artifact.fileType];
-      response.setHeader(
-        "Content-Security-Policy",
-        rawCsp(config, true, viewer.scripted),
-      );
-      response
-        .type("html")
-        .send(injectAnnotationBridge(await viewer.preview(contents, theme)));
-      return;
-    }
     response.setHeader(
       "Content-Security-Policy",
       rawCsp(
         config,
-        artifact.fileType === "html" || artifact.fileType === "markdown",
+        isDocument(artifact.fileType) ||
+          artifact.fileType === "html" ||
+          artifact.fileType === "markdown",
+        isDocument(artifact.fileType) && viewers[artifact.fileType].scripted,
       ),
     );
-    if (artifact.fileType === "html") {
-      response
-        .type("html")
-        .send(injectAnnotationBridge(contents.toString("utf8")));
-      return;
-    }
-    if (artifact.fileType === "markdown") {
-      response
-        .type("html")
-        .send(
-          injectAnnotationBridge(
-            renderMarkdown(contents.toString("utf8"), theme),
-          ),
-        );
+    const page = await artifactPage(artifact, contents, theme);
+    if (page !== null) {
+      response.type("html").send(page);
       return;
     }
     if (artifact.fileType === "png" || artifact.fileType === "jpeg") {

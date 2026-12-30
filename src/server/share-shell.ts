@@ -357,6 +357,8 @@ export const shareShellScript = `(() => {
     }
     const form = document.getElementById("commentForm");
     if (sample) {
+      // The owner's saved copy has no use for the guests' form.
+      if (data.saved) return;
       for (const control of form.elements) control.disabled = true;
       form.classList.remove("hidden");
       return;
