@@ -17,7 +17,9 @@ export const epub = zip({
   "META-INF/container.xml":
     '<container><rootfiles><rootfile full-path="OPS/package.opf"/></rootfiles></container>',
   "OPS/package.opf":
-    '<package><manifest><item id="a" href="one.xhtml" media-type="application/xhtml+xml"/><item id="b" href="two.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="b"/><itemref idref="a"/></spine></package>',
+    '<package><manifest><item id="cover" href="cover.xhtml" media-type="application/xhtml+xml"/><item id="a" href="one.xhtml" media-type="application/xhtml+xml"/><item id="b" href="two.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="cover"/><itemref idref="b"/><itemref idref="a"/></spine></package>',
+  "OPS/cover.xhtml":
+    '<html><body><div><svg><image href="cover.png"/></svg></div></body></html>',
   "OPS/one.xhtml": "<html><body><p>Final chapter</p></body></html>",
   "OPS/two.xhtml":
     '<html><body><script>bad()</script><p onclick="bad()">First &amp; foremost</p><img src="https://example.org/tracker"/></body></html>',

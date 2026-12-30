@@ -5,6 +5,8 @@ it("reads EPUB spine order without importing executable markup or resource URLs"
   const html = await viewers.epub.preview(epub);
   expect(html).toMatch(/First &amp; foremost.*Final chapter/);
   expect(html).not.toMatch(/bad|script|onclick|tracker/);
+  // The picture-only cover adds no blank page, only the two chapters do.
+  expect(html.match(/<hr>/g)).toHaveLength(1);
 });
 it("extracts Word body text and rejects mismatched, malformed or truncated archives", async () => {
   expect(await viewers.docx.preview(docx)).toContain(
