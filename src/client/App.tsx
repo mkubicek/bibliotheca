@@ -487,7 +487,7 @@ function PreviewDialog({
 }) {
   return (
     <Dialog open={Boolean(artifact && url)} onOpenChange={onOpenChange}>
-      <DialogContent className="h-screen w-screen max-w-none gap-0 rounded-none border-0 p-0 shadow-none [&>button]:right-3 [&>button]:top-2 [&>button]:z-10 [&>button]:grid [&>button]:h-8 [&>button]:w-8 [&>button]:place-items-center [&>button]:bg-neutral-200 [&>button]:text-neutral-800 [&>button]:opacity-100 [&>button]:hover:bg-neutral-300">
+      <DialogContent className="h-dvh w-screen max-w-none gap-0 rounded-none border-0 p-0 shadow-none [&>button]:right-3 [&>button]:top-2 [&>button]:z-10 [&>button]:grid [&>button]:h-8 [&>button]:w-8 [&>button]:place-items-center [&>button]:bg-neutral-200 [&>button]:text-neutral-800 [&>button]:opacity-100 [&>button]:hover:bg-neutral-300">
         <DialogTitle className="sr-only">Preview {artifact?.title}</DialogTitle>
         <DialogDescription className="sr-only">
           Content runs on the isolated content origin. HTML scripts receive no

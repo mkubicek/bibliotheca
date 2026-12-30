@@ -1,0 +1,173 @@
+/*
+ * Foldable phones such as iPhone Duo, and touch screens in general. The open
+ * inner display is 669px wide held upright and 951px held sideways. Loaded
+ * after styles.css; a mouse-driven window 1024px or wider is unchanged.
+ */
+
+@media (pointer: coarse) {
+  button {
+    min-height: 2.75rem;
+    min-width: 2.75rem;
+  }
+  select,
+  input:not([type="checkbox"], [type="radio"]) {
+    min-height: 2.75rem;
+  }
+  /* iOS zooms into any field with text smaller than 16px. */
+  select,
+  textarea,
+  input:not([type="checkbox"], [type="radio"]) {
+    font-size: 1rem;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex: none;
+  }
+  .data-table th > button {
+    min-width: 0;
+  }
+  /* The title stays close to the slug under it. */
+  .data-table td:nth-child(2) button {
+    min-height: 2rem;
+  }
+  .data-table td:last-child button {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+  .data-table td:last-child button svg {
+    width: 18px;
+    height: 18px;
+  }
+  /* The close button of a dialog. */
+  [role="dialog"] > button:last-child {
+    display: grid;
+    place-items: center;
+    top: 0.375rem;
+    right: 0.375rem;
+  }
+  [role="dialog"] h2 {
+    padding-right: 1.75rem;
+  }
+  [role="dialog"].h-dvh > button:last-child {
+    top: 0.125rem;
+    height: 2.75rem;
+    width: 2.75rem;
+  }
+}
+
+/* Eight actions share one row on the closed, narrow display. */
+@media (pointer: coarse) and (max-width: 639px) {
+  .data-table td:last-child button {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+}
+
+/* The open inner display. */
+@media (min-width: 640px) and (max-width: 1023px) {
+  [aria-label="Needs your decision"] li {
+    white-space: normal;
+  }
+
+  /* Folders side by side, so more of the library fits on a short screen. */
+  [role="group"][aria-label="Subfolders"] {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  }
+  [role="group"][aria-label="Subfolders"] > button {
+    border: solid hsl(var(--border));
+    border-width: 0 1px 1px 0;
+  }
+
+  /* Title, then its details in one line, then the actions. */
+  .data-table tbody tr {
+    display: grid;
+    grid-template-columns:
+      1.5rem repeat(2, max-content) minmax(0, auto)
+      repeat(2, max-content) minmax(0, 1fr);
+    align-items: center;
+    gap: 0.25rem 0.625rem;
+  }
+  .data-table td:nth-child(1) {
+    grid-area: 1 / 1;
+  }
+  .data-table td:nth-child(2) {
+    grid-area: 1 / 2 / 2 / -1;
+  }
+  .data-table td:nth-child(3) {
+    grid-area: 2 / 2;
+  }
+  .data-table td:nth-child(4) {
+    grid-area: 2 / 3;
+  }
+  .data-table td:nth-child(5) {
+    grid-area: 2 / 4;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.375rem;
+  }
+  .data-table td:nth-child(5) > div {
+    margin: 0;
+  }
+  .data-table td:nth-child(6) {
+    grid-area: 2 / 5;
+  }
+  .data-table td:nth-child(6) select {
+    width: 7rem;
+  }
+  .data-table td:nth-child(7) {
+    grid-area: 2 / 6;
+  }
+  .data-table td:nth-child(8) {
+    grid-area: 3 / 2 / 4 / -1;
+  }
+  .data-table td:nth-child(8) > div {
+    justify-content: space-between;
+    max-width: 30rem;
+  }
+}
+
+/* Held sideways there is room for the actions beside the title. */
+@media (min-width: 820px) and (max-width: 1023px) {
+  .data-table tbody tr {
+    grid-template-columns:
+      1.5rem repeat(2, max-content) minmax(0, auto)
+      repeat(2, max-content) minmax(0, 1fr) max-content;
+  }
+  .data-table td:nth-child(2) {
+    grid-area: 1 / 2 / 2 / 8;
+  }
+  .data-table td:nth-child(8) {
+    grid-area: 1 / 8 / 3 / 9;
+    width: auto;
+  }
+  .data-table td:nth-child(8) > div {
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+}
+
+/* Closed and held sideways there are about 370px of height. */
+@media (orientation: landscape) and (max-height: 450px) {
+  header .order-last {
+    order: 0;
+    width: auto;
+  }
+  header progress {
+    display: none;
+  }
+  header + div {
+    padding-block: 0.5rem;
+  }
+  [aria-label="Needs your decision"] {
+    padding-block: 0.375rem;
+  }
+  header + div > section:not([aria-label]) {
+    flex-direction: row;
+    align-items: center;
+  }
+}

@@ -14,6 +14,7 @@
 > - **Reply to comments and resolve them.** Feedback becomes a conversation on the artifact, private to you and your agents. [PR #9](https://github.com/mkubicek/bibliotheca/pull/9) · Upstream: not proposed
 > - **Let agents comment and ask.** A token you allow can annotate the sentence it is unsure about and ask for your decision, listed on the library page. [PR #10](https://github.com/mkubicek/bibliotheca/pull/10) · Upstream: not proposed
 > - **Up to date with upstream v0.1.1, without showing guests what agents write.** Brings previews over plain HTTP, agents that resolve comments, one **Comment access** choice per token and a list of all settings. Agent replies stay private here; upstream shows them to guests. [Upstream changes](https://github.com/iosifache/bibliotheca/compare/a0e583f...f38ae84) · Upstream: already there, except the privacy rule
+> - **Use it on a foldable phone.** The open screen of an iPhone Duo had cramped controls, and comments covered the document; touch targets are now full size. [PR #13](https://github.com/mkubicek/bibliotheca/pull/13) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
