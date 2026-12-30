@@ -1,3 +1,6 @@
+import { createHash, randomUUID } from "node:crypto";
+import { artifactPage } from "./artifact-page.js";
+import { offlineFrameUrl } from "./offline-frame.js";
 import { isDocument } from "./documents/formats.js";
 import { renderMarkdown } from "./markdown.js";
 import { createAccessVerifier } from "./access.js";
@@ -360,6 +363,38 @@ export function createAdminApi(
       share: sharing.getShareDetails(artifact.id),
       comments: comments.listWithReplies(artifact.id),
     });
+  });
+
+  // What the installed app keeps to work without a connection. Saved documents
+  // are checked again after a restart, which may have brought a newer viewer.
+  const started = randomUUID();
+  router.get("/offline", (_request, response) => {
+    response.json({
+      frameUrl: offlineFrameUrl(config),
+      started,
+      storage: {
+        used: artifacts.usedStorageBytes(),
+        limit: config.storageLimitBytes,
+      },
+      folders: artifacts.listFolders(),
+      artifacts: artifacts.listArtifacts({}).map((artifact) => ({
+        artifact: ownerArtifact(artifact),
+        comments: comments.listWithReplies(artifact.id),
+        threads: comments.threads(artifact.id),
+      })),
+    });
+  });
+  // JSON, so that this origin never renders the page itself.
+  router.get("/artifacts/:id/document", async (request, response) => {
+    const artifact = artifacts.getArtifact(request.params.id);
+    if (!artifact)
+      throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
+    const contents = await artifacts.readArtifactFile(artifact);
+    const html =
+      (await artifactPage(artifact, contents, request.query.theme)) ??
+      `<!doctype html><img alt="" style="max-width:100%" src="data:${artifact.mediaType};base64,${contents.toString("base64")}">`;
+    const hash = createHash("sha256").update(html).digest("hex");
+    response.json(request.query.have === hash ? { hash } : { hash, html });
   });
 
   router.post("/artifacts/:id/read", (req, res) => {

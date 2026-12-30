@@ -123,6 +123,8 @@ function find(id: string) {
 
 // Only the offline entry point imports these fixtures. Unmatched reads fail locally.
 export const library = {
+  label: "Read-only demo",
+  readOnly: "The demo is read-only",
   logo,
   read(path: string) {
     const url = new URL(path, "https://demo.invalid");

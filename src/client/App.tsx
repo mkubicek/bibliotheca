@@ -8,6 +8,8 @@ import { Revisions } from "@/components/Revisions";
 import { UploadFields } from "@/components/UploadFields";
 import { fileDefaults, type Draft } from "@/lib/uploads";
 import { LoginForm } from "@/components/LoginForm";
+import { SavedPreview } from "@/components/SavedPreview";
+import type { OfflineLibrary } from "@/lib/offline";
 import {
   useCallback,
   useEffect,
@@ -489,12 +491,14 @@ function RenameDialog({
 
 function PreviewDialog({
   offline,
+  frameUrl,
   artifact,
   url,
   onOpenChange,
 }: {
   artifact: Artifact | null;
   offline: boolean;
+  frameUrl?: string;
   url: string | null;
   onOpenChange: (value: boolean) => void;
 }) {
@@ -506,7 +510,14 @@ function PreviewDialog({
           Content runs on the isolated content origin. HTML scripts receive no
           admin credentials or share token.
         </DialogDescription>
-        {url && (
+        {url && frameUrl && (
+          <SavedPreview
+            title={`Preview ${artifact?.title}`}
+            frameUrl={frameUrl}
+            html={url}
+          />
+        )}
+        {url && !frameUrl && (
           <iframe
             title={`Preview ${artifact?.title}`}
             className="h-full w-full border-0 bg-white"
@@ -1031,12 +1042,14 @@ const commentAccessLabels = {
 };
 
 function SettingsDialog({
+  demo,
   readOnly,
   signOut,
   open,
   onOpenChange,
   api,
 }: {
+  demo: boolean;
   readOnly: boolean;
   signOut: () => Promise<void>;
   open: boolean;
@@ -1111,7 +1124,7 @@ function SettingsDialog({
       setError((e as Error).message);
     }
   }
-  const url = readOnly
+  const url = demo
     ? "https://demo.invalid/mcp"
     : typeof window === "undefined"
       ? "/mcp"
@@ -1437,14 +1450,23 @@ function ConfirmDialog({
 function locationFolder() {
   return new URLSearchParams(location.search).get("folder") ?? "";
 }
-interface OfflineLibrary {
-  logo: string;
-  read: (path: string) => unknown;
-  preview: (id: string) => string;
-  download: (id: string, revision: number) => string;
-  signOut: () => void;
+/** The copy an installed app keeps on its device. See Library.tsx. */
+interface Device {
+  status: string;
+  problem: string;
+  refreshed: () => Promise<void>;
+  /** Shows the saved copy, if the connection is gone and there is one. */
+  start: (session: Promise<string>) => Promise<string | undefined>;
+  unreachable: () => Promise<boolean>;
+  forget: () => Promise<void>;
 }
-export default function App({ offline }: { offline?: OfflineLibrary }) {
+export default function App({
+  offline,
+  device,
+}: {
+  offline?: OfflineLibrary;
+  device?: Device;
+}) {
   const logo = offline?.logo ?? "/bibliotheca.svg";
 
   const [auth, setAuth] = useState<"loading" | "guest" | "authenticated">(
@@ -1517,23 +1539,30 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const start = device?.start;
+  const unreachable = device?.unreachable;
   useEffect(() => {
     if (offline) return;
-    fetch("/api/session", { credentials: "same-origin" })
-      .then(async (response) => {
+    const session = fetch("/api/session", { credentials: "same-origin" }).then(
+      async (response): Promise<string> => {
         if (!response.ok) throw new Error();
-        const data = await response.json();
-        setCsrfToken(data.csrfToken);
+        return (await response.json()).csrfToken;
+      },
+    );
+    (start?.(session) ?? session)
+      .then((token) => {
+        if (token === undefined) return;
+        setCsrfToken(token);
         setAuth("authenticated");
       })
       .catch(() => setAuth("guest"));
-  }, [offline]);
+  }, [offline, start]);
 
   const api = useCallback(
     async (path: string, options: RequestInit = {}) => {
       if (offline) {
         if (options.method && options.method !== "GET")
-          throw Error("The demo is read-only");
+          throw Error(offline.readOnly);
         return offline.read(path);
       }
       const headers = new Headers(options.headers);
@@ -1543,11 +1572,14 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
         ...options,
         headers,
         credentials: "same-origin",
+      }).catch((error) => {
+        void unreachable?.();
+        throw error;
       });
       if (response.status === 401) setAuth("guest");
       return parseResponse<unknown>(response);
     },
-    [csrfToken, offline],
+    [csrfToken, offline, unreachable],
   );
 
   // A mutation started before a search edit must refresh the current filters.
@@ -1615,6 +1647,11 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
       window.removeEventListener("focus", check);
     };
   }, [auth, refresh, offline]);
+  // Every refresh sets the list anew, so the saved copy follows it.
+  const refreshed = device?.refreshed;
+  useEffect(() => {
+    if (auth === "authenticated") void refreshed?.();
+  }, [artifacts, auth, refreshed]);
   const detailGeneration = useRef(0);
   const refreshDetails = useCallback(async () => {
     if (!detailArtifact) return;
@@ -1652,8 +1689,8 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
     async (artifact: Artifact) => {
       try {
         if (offline) {
+          setPreviewUrl(await offline.preview(artifact.id));
           setPreviewArtifact(artifact);
-          setPreviewUrl(offline.preview(artifact.id));
           return;
         }
         const grant = (await api(
@@ -1843,9 +1880,10 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
               variant="secondary"
               className="max-[360px]:px-1.5 max-[360px]:text-[10px]"
             >
-              Read-only demo
+              {offline.label}
             </Badge>
           )}
+          {device?.status && <Badge variant="secondary">{device.status}</Badge>}
           <div className="flex-1" />
           <div className="order-last flex w-full items-center gap-3 whitespace-nowrap text-xs text-muted-foreground sm:order-none sm:block sm:w-auto">
             Storage · {sizeLabel(storage.used)} / {sizeLabel(storage.limit)}
@@ -1880,6 +1918,11 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
             <button onClick={() => setNotice("")}>Dismiss</button>
           </div>
         )}
+        {device?.problem && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Not saved for reading offline: {device.problem}
+          </p>
+        )}
         <section className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <div className="flex-1">
             <div className="relative">
@@ -1888,7 +1931,11 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
                 className="h-9 pl-9 bg-card"
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search by title, slug or content"
+                placeholder={
+                  offline?.frameUrl
+                    ? "Search by title or slug"
+                    : "Search by title, slug or content"
+                }
                 aria-label="Search catalog"
               />
             </div>
@@ -2336,11 +2383,14 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
         </Card>
       </div>
       <SettingsDialog
+        demo={!!offline && !offline.frameUrl}
         readOnly={!!offline}
         signOut={async () => {
           if (offline) return offline.signOut();
           const result = (await api("/api/logout", { method: "POST" })) as
             { signOutUrl?: string } | undefined;
+          // Only now, since a session still open could save it again.
+          await device?.forget();
           if (result?.signOutUrl) {
             window.location.assign(result.signOutUrl);
             return;
@@ -2387,6 +2437,7 @@ export default function App({ offline }: { offline?: OfflineLibrary }) {
       />
       <PreviewDialog
         offline={!!offline}
+        frameUrl={offline?.frameUrl}
         artifact={previewArtifact}
         url={previewUrl}
         onOpenChange={(value) => {
