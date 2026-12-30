@@ -161,3 +161,23 @@ it("expired links cannot establish or reuse sessions and re-sharing rotates the 
     .set("Host", contentHost)
     .expect(404);
 });
+it("gives a new link 14 days unless told otherwise", async () => {
+  const { application, createHtml } = await setupApplication();
+  const { id } = await createHtml();
+  const days = (expiresAt: string | null) =>
+    (Date.parse(expiresAt!) - Date.now()) / 86_400_000;
+  const share = (expiresAt?: string | null) =>
+    application.sharing.enableShare(id, false, expiresAt).expiresAt;
+
+  expect(days(share())).toBeCloseTo(14, 2);
+  // Changing something else keeps the date; "never" has to be asked for.
+  expect(share("2099-01-01T00:00:00.000Z")).toBe("2099-01-01T00:00:00.000Z");
+  expect(share()).toBe("2099-01-01T00:00:00.000Z");
+  expect(share(null)).toBeNull();
+  expect(share()).toBeNull();
+
+  application.sharing.revokeShare(id);
+  expect(days(share())).toBeCloseTo(14, 2);
+  application.sharing.revokeShare(id);
+  expect(share(null)).toBeNull();
+});
