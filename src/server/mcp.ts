@@ -99,8 +99,13 @@ const checksum = z
   .regex(/^[A-Fa-f0-9]{64}$/)
   .optional()
   .describe("SHA-256 of the file, to check that it arrived unchanged");
-const credentialNote =
-  " The PUT needs this connection's own credential, which a hosted chat sandbox such as claude.ai does not have: there, send HTML or Markdown as content to publish or replace.";
+const sandboxNote =
+  " The PUT normally needs this connection's own credential. A sandbox without it, as in claude.ai, makes a secret for this one upload. Run `openssl rand -hex 32 > secret; printf %s \"$(cat secret)\" | sha256sum | cut -c1-64` and pass the result as uploadSecretSha256. The file's sha256 and sizeBytes come from `sha256sum FILE | cut -c1-64; wc -c < FILE`. Then send it with `curl -sS --fail-with-body -X PUT --data-binary @FILE -H 'Content-Type: application/octet-stream' -H \"Authorization: Bearer bibup_$(cat secret)\" UPLOAD_URL`. If the sandbox cannot connect, ask the owner to allow the upload host in their network settings and start a new chat.";
+const secretDigest = z
+  .string()
+  .regex(/^[A-Fa-f0-9]{64}$/)
+  .optional()
+  .describe("SHA-256 of a secret made in your sandbox for this upload");
 
 function createServer(dependencies: McpDependencies): McpServer {
   const { artifacts, config, uploads } = dependencies;
@@ -339,8 +344,8 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Prepare executor upload",
       description:
-        "Prepare an idempotent, expiring PUT authenticated with the same bearer token for original artifact bytes." +
-        credentialNote,
+        "Prepare an idempotent, expiring PUT for original artifact bytes, such as a PDF." +
+        sandboxNote,
       inputSchema: {
         title: z.string().min(1).max(200),
         slug: z.string().min(1).max(100),
@@ -350,6 +355,7 @@ function createServer(dependencies: McpDependencies): McpServer {
         sizeBytes: z.number().int().positive(),
         sha256: z.string().regex(/^[A-Fa-f0-9]{64}$/),
         idempotencyKey: z.string().min(1).max(200),
+        uploadSecretSha256: secretDigest,
       },
     },
     async (input) => {
@@ -376,14 +382,29 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Prepare artifact replacement",
       description:
-        "Prepare an idempotent PUT authenticated with the same bearer token that creates a new revision of an existing artifact. The existing slug and URL remain unchanged." +
-        credentialNote,
+        "Prepare an idempotent PUT that creates a new revision of an existing artifact. The existing slug and URL remain unchanged." +
+        sandboxNote,
       inputSchema: {
         id: z.string().uuid(),
         filename: z.string().min(1).max(255),
         sizeBytes: z.number().int().positive(),
         sha256: z.string().regex(/^[A-Fa-f0-9]{64}$/),
         idempotencyKey: z.string().min(1).max(200),
+        uploadSecretSha256: secretDigest,
+        expectedRevision: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe(
+            "The revision you based this on. Required with uploadSecretSha256.",
+          ),
+        allowShared: z
+          .boolean()
+          .optional()
+          .describe(
+            "With expectedRevision: required if a guest link is active. Ask the owner first.",
+          ),
       },
     },
     async ({ id, ...input }) => {
@@ -421,7 +442,7 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Publish private artifact",
       description:
-        "Create one private artifact. This operation never enables sharing. Pass HTML or Markdown as content. For a PDF or other binary file, publish its HTML or Markdown source instead, or ask the owner to upload it.",
+        "Create one private artifact. This operation never enables sharing. Pass HTML or Markdown as content. For a PDF or other binary file use prepare_upload.",
       inputSchema: {
         title: z.string().min(1).max(200),
         slug: z.string().min(1).max(100),

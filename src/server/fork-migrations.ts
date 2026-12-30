@@ -12,6 +12,7 @@ const forkMigrations: Array<[string, (database: SqliteDatabase) => void]> = [
   ["preview-owners", createPreviewOwners],
   ["comment-models", addCommentModels],
   ["upstream-agent-replies", moveUpstreamReplies],
+  ["sandbox-uploads", addSandboxUploads],
 ];
 
 export function applyForkMigrations(database: SqliteDatabase): void {
@@ -171,5 +172,18 @@ function moveUpstreamReplies(database: SqliteDatabase): void {
       SELECT id, artifact_id, resolved_at
       FROM upstream_comments WHERE id = thread_id AND resolved_at IS NOT NULL;
     DROP TABLE upstream_comments;
+  `);
+}
+
+/**
+ * An upload can be sent with a secret of its own, by a sandbox that does not
+ * hold the preparing client's credential. A replacement also records what the
+ * agent had read.
+ */
+function addSandboxUploads(database: SqliteDatabase): void {
+  database.exec(`
+    ALTER TABLE executor_uploads ADD COLUMN upload_secret_sha256 TEXT;
+    ALTER TABLE executor_uploads ADD COLUMN expected_revision INTEGER;
+    ALTER TABLE executor_uploads ADD COLUMN allow_shared INTEGER NOT NULL DEFAULT 0;
   `);
 }

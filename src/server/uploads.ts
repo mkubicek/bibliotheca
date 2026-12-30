@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { Request, RequestHandler } from "express";
@@ -6,8 +6,13 @@ import type { AppConfig } from "./config.js";
 import type { SqliteDatabase } from "./database.js";
 import { ArtifactError, type ArtifactRepository } from "./artifacts.js";
 
+// The one caller behind the Access sign-in on the agent hostname.
+export const accessCaller = "cloudflare-access-owner";
 const uploadLifetimeMilliseconds = 60 * 60 * 1000;
+// A secret made for one upload does not need to live long.
+const secretUploadLifetimeMilliseconds = 15 * 60 * 1000;
 const sha256Pattern = /^[a-f0-9]{64}$/;
+const secretHeaderPattern = /^Bearer bibup_([a-f0-9]{64})$/;
 
 export interface PrepareUploadInput {
   title: string;
@@ -18,6 +23,10 @@ export interface PrepareUploadInput {
   sha256: string;
   idempotencyKey: string;
   replaceArtifactId?: string;
+  // Lets the upload be sent with this secret instead of the caller's credential.
+  uploadSecretSha256?: string;
+  expectedRevision?: number;
+  allowShared?: boolean;
 }
 
 interface UploadRow {
@@ -37,6 +46,9 @@ interface UploadRow {
   created_at: string;
   updated_at: string;
   last_error: string | null;
+  upload_secret_sha256: string | null;
+  expected_revision: number | null;
+  allow_shared: number;
 }
 
 export class ExecutorUploadService {
@@ -93,8 +105,37 @@ export class ExecutorUploadService {
       .run(now, now);
   }
 
-  private uploadUrl(uploadId: string) {
-    return new URL(`/uploads/${uploadId}`, this.uploadOrigin).toString();
+  private uploadUrl(row: UploadRow) {
+    // A secret works on the library hostname, which has no sign-in of its own
+    // in front of uploads.
+    const origin = row.upload_secret_sha256
+      ? this.config.adminOrigin
+      : this.uploadOrigin;
+    return new URL(`/uploads/${row.id}`, origin).toString();
+  }
+
+  // Who prepared the upload, if the header carries that upload's own secret.
+  secretCaller(uploadId: string, header: string | undefined): string | null {
+    const secret = header?.match(secretHeaderPattern)?.[1];
+    const row = secret ? this.rowById(uploadId) : null;
+    if (!secret || !row?.upload_secret_sha256) return null;
+    const presented = createHash("sha256").update(secret).digest();
+    const expected = Buffer.from(row.upload_secret_sha256, "hex");
+    return timingSafeEqual(presented, expected) &&
+      this.stillSignedIn(row.caller_id)
+      ? row.caller_id
+      : null;
+  }
+
+  // Revoking a token also ends the uploads it prepared.
+  private stillSignedIn(callerId: string): boolean {
+    if (callerId === accessCaller)
+      return Boolean(this.config.accessSignIn?.agents);
+    return Boolean(
+      this.database
+        .prepare("SELECT 1 FROM access_tokens WHERE digest = ?")
+        .get(callerId),
+    );
   }
 
   private rowById(uploadId: string): UploadRow | null {
@@ -132,10 +173,15 @@ export class ExecutorUploadService {
     return {
       uploadId: row.id,
       status: row.state,
-      uploadUrl: this.uploadUrl(row.id),
+      uploadUrl: this.uploadUrl(row),
       expiresAt: row.expires_at,
       method: "PUT" as const,
-      headers: { "Content-Type": "application/octet-stream" },
+      headers: {
+        "Content-Type": "application/octet-stream",
+        ...(row.upload_secret_sha256
+          ? { Authorization: "Bearer bibup_<your upload secret>" }
+          : {}),
+      },
       sizeBytes: row.size_bytes,
       sha256: row.sha256,
       lastError: row.last_error,
@@ -148,6 +194,9 @@ export class ExecutorUploadService {
     sizeBytes: number;
     sha256: string;
     idempotencyKey: string;
+    uploadSecretSha256?: string;
+    expectedRevision?: number;
+    allowShared?: boolean;
   }) {
     const artifact = this.artifacts.getArtifact(input.artifactId);
     if (!artifact)
@@ -161,6 +210,9 @@ export class ExecutorUploadService {
       sha256: input.sha256,
       idempotencyKey: input.idempotencyKey,
       replaceArtifactId: artifact.id,
+      uploadSecretSha256: input.uploadSecretSha256,
+      expectedRevision: input.expectedRevision,
+      allowShared: input.allowShared,
     });
   }
 
@@ -170,6 +222,19 @@ export class ExecutorUploadService {
       throw new ArtifactError(
         "invalid_sha256",
         "SHA-256 must be 64 lowercase hexadecimal characters",
+      );
+    const secretSha256 = input.uploadSecretSha256?.toLowerCase() ?? null;
+    if (secretSha256 !== null && !sha256Pattern.test(secretSha256))
+      throw new ArtifactError(
+        "invalid_sha256",
+        "uploadSecretSha256 must be 64 hexadecimal characters",
+      );
+    const expectedRevision = input.expectedRevision ?? null;
+    const allowShared = input.allowShared ? 1 : 0;
+    if (secretSha256 && input.replaceArtifactId && expectedRevision === null)
+      throw new ArtifactError(
+        "expected_revision_required",
+        "Say which revision you read in expectedRevision",
       );
     const idempotencyKey = input.idempotencyKey.trim();
     if (idempotencyKey.length < 1 || idempotencyKey.length > 200)
@@ -204,7 +269,10 @@ export class ExecutorUploadService {
         existing.folder_id === metadata.folderId &&
         existing.size_bytes === input.sizeBytes &&
         existing.sha256 === sha256 &&
-        existing.target_artifact_id === (input.replaceArtifactId ?? null);
+        existing.target_artifact_id === (input.replaceArtifactId ?? null) &&
+        existing.upload_secret_sha256 === secretSha256 &&
+        existing.expected_revision === expectedRevision &&
+        existing.allow_shared === allowShared;
       if (!sameMetadata)
         throw new ArtifactError(
           "idempotency_conflict",
@@ -232,16 +300,26 @@ export class ExecutorUploadService {
       return this.pendingResult(existing);
     }
 
+    // Fail before the bytes are sent; the commit checks again.
+    if (input.replaceArtifactId && expectedRevision !== null)
+      this.artifacts.assertReplaceable(
+        input.replaceArtifactId,
+        expectedRevision,
+        input.allowShared,
+      );
     const id = randomUUID();
     const now = new Date();
     const expiresAt = new Date(
-      now.getTime() + uploadLifetimeMilliseconds,
+      now.getTime() +
+        (secretSha256
+          ? secretUploadLifetimeMilliseconds
+          : uploadLifetimeMilliseconds),
     ).toISOString();
     this.database
       .prepare(
         `INSERT INTO executor_uploads
-         (id, caller_id, idempotency_key, title, slug, filename, folder_id, size_bytes, sha256, state, expires_at, created_at, updated_at, target_artifact_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+         (id, caller_id, idempotency_key, title, slug, filename, folder_id, size_bytes, sha256, state, expires_at, created_at, updated_at, target_artifact_id, upload_secret_sha256, expected_revision, allow_shared)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -257,6 +335,9 @@ export class ExecutorUploadService {
         now.toISOString(),
         now.toISOString(),
         input.replaceArtifactId ?? null,
+        secretSha256,
+        expectedRevision,
+        allowShared,
       );
     return this.pendingResult(this.rowById(id)!);
   }
@@ -396,14 +477,23 @@ export class ExecutorUploadService {
             row.target_artifact_id,
             { originalName: row.filename, contents },
             {
+              beforeCommit: () => {
+                if (row.expected_revision !== null)
+                  this.artifacts.assertReplaceable(
+                    row.target_artifact_id!,
+                    row.expected_revision,
+                    row.allow_shared === 1,
+                  );
+              },
               onCommit: (artifactId, committedAt) => {
                 const committed = this.database
                   .prepare(
                     `UPDATE executor_uploads
                      SET state = 'committed', artifact_id = ?, updated_at = ?, last_error = NULL
-                     WHERE id = ? AND state = 'receiving'`,
+                     WHERE id = ? AND state = 'receiving'
+                       AND (upload_secret_sha256 IS NULL OR expires_at > ?)`,
                   )
-                  .run(artifactId, committedAt, row.id);
+                  .run(artifactId, committedAt, row.id, committedAt);
                 if (committed.changes !== 1)
                   throw new Error("Upload state changed before commit");
               },
@@ -422,9 +512,10 @@ export class ExecutorUploadService {
                   .prepare(
                     `UPDATE executor_uploads
                      SET state = 'committed', artifact_id = ?, updated_at = ?, last_error = NULL
-                     WHERE id = ? AND state = 'receiving'`,
+                     WHERE id = ? AND state = 'receiving'
+                       AND (upload_secret_sha256 IS NULL OR expires_at > ?)`,
                   )
-                  .run(artifactId, committedAt, row.id);
+                  .run(artifactId, committedAt, row.id, committedAt);
                 if (committed.changes !== 1)
                   throw new Error("Upload state changed before commit");
               },

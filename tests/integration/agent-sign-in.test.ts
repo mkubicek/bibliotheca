@@ -209,6 +209,37 @@ it("gives upload links on the agent hostname and accepts the upload there", asyn
   expect(status.privateUrl).toBe(`${adminOrigin}/?view=${status.artifactId}`);
 });
 
+it("sends a sandbox's upload to the library hostname", async () => {
+  const { application } = await library();
+  const { client } = await connect(application);
+  const bytes = Buffer.from("# From a sandbox");
+  const secret = "c3".repeat(32);
+  const sha = (data: string | Buffer) =>
+    createHash("sha256").update(data).digest("hex");
+  const prepared = await call(client, "prepare_upload", {
+    title: "Sandbox",
+    slug: "sandbox",
+    filename: "sandbox.md",
+    sizeBytes: bytes.length,
+    sha256: sha(bytes),
+    idempotencyKey: "one",
+    uploadSecretSha256: sha(secret),
+  });
+  const url = new URL(prepared.uploadUrl);
+  expect(url.origin).toBe(adminOrigin);
+  await request(application.app)
+    .put(url.pathname)
+    .set("Host", adminHost)
+    .set("Authorization", "Bearer bibup_" + secret)
+    .set("Content-Type", "application/octet-stream")
+    .send(bytes)
+    .expect(201);
+  const status = await call(client, "get_upload_status", {
+    uploadId: prepared.uploadId,
+  });
+  expect(status.status).toBe("committed");
+});
+
 it.each([
   ["nothing", async () => undefined],
   ["another person", () => assertion({ email: "someone@example.com" })],

@@ -6,10 +6,9 @@ import type { ThreadedComments } from "./threads.js";
 import { createAccessVerifier } from "./access.js";
 import { originHost } from "./config.js";
 import { createMcpRouter } from "./mcp.js";
-import { ExecutorUploadService } from "./uploads.js";
+import { accessCaller, ExecutorUploadService } from "./uploads.js";
 
 /** Uploads are remembered per caller. Token callers are 64-hex digests. */
-const CALLER = "cloudflare-access-owner";
 
 interface Dependencies {
   config: AppConfig;
@@ -61,7 +60,7 @@ export function createAgentSignIn({
     next();
   });
   app.put("/uploads/:uploadId", (request, response, next) =>
-    uploads.forCaller(CALLER).putHandler()(request, response, next),
+    uploads.forCaller(accessCaller).putHandler()(request, response, next),
   );
   app.use(
     "/mcp",
@@ -72,7 +71,7 @@ export function createAgentSignIn({
       comments,
       // The gate above has already decided who is calling.
       sessions: {
-        authenticateBearer: () => CALLER,
+        authenticateBearer: () => accessCaller,
         canReadFeedback: () => readFeedback,
         commenter: () => (writeComments ? "Agent (OAuth)" : undefined),
       },

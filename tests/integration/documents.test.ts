@@ -18,6 +18,7 @@ it("widens the file types without touching upstream's schema version or data", (
       id TEXT PRIMARY KEY, artifact_id TEXT, body TEXT, created_at TEXT,
       reply_to TEXT, resolved_at TEXT, agent_reply INTEGER NOT NULL DEFAULT 0
     );
+    CREATE TABLE executor_uploads (id TEXT PRIMARY KEY);
     CREATE TABLE admin_sessions (token_hash TEXT PRIMARY KEY);
     CREATE TABLE content_sessions (token_hash TEXT, authorization_kind TEXT);
     CREATE TABLE preview_grants (token_hash TEXT);

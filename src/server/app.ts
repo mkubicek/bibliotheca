@@ -45,9 +45,21 @@ export async function createApplication(config: AppConfig) {
     response.json({ status: "ok" }),
   );
   admin.put("/uploads/:uploadId", (req, res, next) => {
-    const caller = sessions.authenticateBearer(req.get("authorization"));
+    const header = req.get("authorization");
+    const caller =
+      sessions.authenticateBearer(header) ??
+      uploads.secretCaller(String(req.params.uploadId), header);
     if (!caller) {
-      res.status(401).end();
+      // Say why, so that a sandbox using curl does not fail silently.
+      if (header?.startsWith("Bearer bibup_"))
+        res.status(401).json({
+          error: {
+            code: "invalid_upload_credential",
+            message:
+              "This secret does not open this upload. uploadSecretSha256 must be the SHA-256 of the secret's text without a newline.",
+          },
+        });
+      else res.status(401).end();
       return;
     }
     return uploads.forCaller(caller).putHandler()(req, res, next);
