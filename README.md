@@ -21,6 +21,9 @@
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
+
+A pull request that fixes a feature already on main adds no line of its own. It adds its link to that
+feature's line, after the feature's pull request: [PR #n](url), fixed in [PR #m](url)
 -->
 
 <p align="center"><img src="src/client/public/bibliotheca.svg" width="104" alt="Bibliotheca"></p>
