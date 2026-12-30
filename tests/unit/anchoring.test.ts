@@ -219,10 +219,9 @@ it("reads each old version once, and only for quotes still there", async () => {
 });
 
 it("reads Markdown and HTML as the preview shows them", async () => {
-  // Markdown shows an entity as typed; HTML renders it.
   expect(
     await readableText("markdown", Buffer.from("## C# &mdash; **bold** _tea_")),
-  ).toContain("C# &mdash; bold tea");
+  ).toContain("C# — bold tea");
   expect(
     await readableText(
       "html",

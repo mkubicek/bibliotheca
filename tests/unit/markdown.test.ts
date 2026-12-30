@@ -17,3 +17,42 @@ it("shows inline HTML as text while preserving embedded JPEG figures", () => {
   expect(result).toContain("&lt;button&gt;Click&lt;/button&gt;");
   expect(result).toContain('src="data:image/jpeg;base64,/9j/2Q=="');
 });
+const body = (source: string) =>
+  /<body>([\s\S]*)<\/body>/.exec(renderMarkdown(source))![1].trim();
+it("shows code, quotes and symbols as they were written", () => {
+  expect(body("`if (a < b) print('x')`")).toBe(
+    "<p><code>if (a &lt; b) print(&#39;x&#39;)</code></p>",
+  );
+  expect(body('```\nx = "y" && z\n```')).toBe(
+    "<pre><code>x = &quot;y&quot; &amp;&amp; z\n</code></pre>",
+  );
+  expect(body("> A quoted line")).toBe(
+    "<blockquote>\n<p>A quoted line</p>\n</blockquote>",
+  );
+  expect(body("&copy; it's <https://example.org/?a=1&b=2>")).toBe(
+    "<p>&copy; it&#39;s <span>https://example.org/?a=1&amp;b=2</span></p>",
+  );
+});
+it("never lets HTML through, wherever it stands", () => {
+  const html = '<img src=x onerror="bad()">';
+  for (const source of [
+    html,
+    `Text ${html} and **${html}**`,
+    `> ${html}`,
+    `- ${html}`,
+    `| ${html} |\n| - |\n| ${html} |`,
+    `\`${html}\``,
+    `\`\`\`${html}\n${html}\n\`\`\``,
+    `[${html}](https://example.org '${html}')`,
+    `![${html}](data:image/png;base64,AAAA '${html}')`,
+    "[x](javascript:bad())",
+    "![x](data:image/svg+xml;base64,AAAA)",
+    '![x](data:image/png;base64,AAAA"onerror="bad())',
+  ]) {
+    const shown = body(source).replace(
+      /<img src="data:image\/png;base64,AAAA" alt="[^"<>]*"(?: title="[^"<>]*")?>/,
+      "",
+    );
+    expect(shown).not.toMatch(/<(?:img|a|script)\b/);
+  }
+});

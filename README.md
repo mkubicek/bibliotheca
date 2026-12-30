@@ -23,6 +23,7 @@
 > - **Read PDFs by scrolling.** The preview showed one page with two buttons; pages now follow each other, with the document's contents beside them, page jump and zoom. [PR #22](https://github.com/mkubicek/bibliotheca/pull/22) · Upstream: not proposed
 > - **Find your way around a book.** An EPUB was one long page without its figures; its contents now stand beside the text and its pictures are shown. [PR #23](https://github.com/mkubicek/bibliotheca/pull/23) · Upstream: not proposed
 > - **Read on an iPhone without a connection.** The library opened to an error page on a plane or in a tunnel; added to the Home Screen, it now keeps your documents and comments on the phone. [PR #24](https://github.com/mkubicek/bibliotheca/pull/24) · Upstream: not proposed
+> - **Markdown shows code and quotes as written.** In code, `a < b` appeared as `a &lt; b`, and a quoted passage stayed plain text behind its `>`. [PR #27](https://github.com/mkubicek/bibliotheca/pull/27) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
