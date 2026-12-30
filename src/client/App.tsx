@@ -208,17 +208,30 @@ function FormDialog({
   onOpenChange,
   title,
   description,
+  focusDialog,
   children,
 }: {
   open: boolean;
   onOpenChange: (value: boolean) => void;
   title: string;
   description?: string;
+  // Set when the first field has a picker: iOS opens it as soon as it is focused.
+  focusDialog?: boolean;
   children: ReactNode;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto focus:outline-none"
+        onOpenAutoFocus={
+          focusDialog
+            ? (event) => {
+                event.preventDefault();
+                (event.target as HTMLElement).focus();
+              }
+            : undefined
+        }
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
@@ -524,12 +537,14 @@ function ShareDialog({
   refreshDetails: () => Promise<void>;
   confirm: (value: Confirmation) => void;
 }) {
-  const [expiry, setExpiry] = useState("");
+  // Days from now, "never", "date", or "keep" for what the link already has.
+  const [lifetime, setLifetime] = useState("14");
+  const [date, setDate] = useState("");
   useEffect(() => {
-    const d = details?.share?.expiresAt
-      ? new Date(details.share.expiresAt)
-      : null;
-    setExpiry(
+    const share = details?.share;
+    const d = share?.expiresAt ? new Date(share.expiresAt) : null;
+    setLifetime(!share ? "14" : d ? "keep" : "never");
+    setDate(
       d
         ? new Date(d.getTime() - d.getTimezoneOffset() * 60000)
             .toISOString()
@@ -555,7 +570,17 @@ function ShareDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           commentsEnabled,
-          expiresAt: expiry ? new Date(expiry).toISOString() : null,
+          // Left out, the link keeps its current expiry.
+          expiresAt:
+            lifetime === "keep"
+              ? undefined
+              : lifetime === "never"
+                ? null
+                : new Date(
+                    lifetime === "date"
+                      ? date
+                      : Date.now() + Number(lifetime) * 86_400_000,
+                  ).toISOString(),
         }),
       });
       await refreshDetails();
@@ -585,18 +610,41 @@ function ShareDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Share artifact"
+      focusDialog
       description="The full link contains a random revocable token. The bare slug does not grant access."
     >
       <div className="grid gap-4">
         <label className="field-label">
-          Expires at (local time, optional)
-          <Input
-            type="datetime-local"
-            step="1"
-            value={expiry}
-            onChange={(e) => setExpiry(e.target.value)}
-          />
+          Link expires
+          <Select
+            value={lifetime}
+            onChange={(e) => setLifetime(e.target.value)}
+          >
+            {details?.share?.expiresAt && (
+              <option value="keep">
+                On {new Date(details.share.expiresAt).toLocaleString()}
+              </option>
+            )}
+            {[1, 7, 14, 30, 90].map((days) => (
+              <option key={days} value={days}>
+                In {days === 1 ? "1 day" : `${days} days`}
+              </option>
+            ))}
+            <option value="date">On a date I choose</option>
+            <option value="never">Never</option>
+          </Select>
         </label>
+        {lifetime === "date" && (
+          <label className="field-label">
+            Expiry date (local time)
+            <Input
+              type="datetime-local"
+              step="1"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </label>
+        )}
         {details?.share ? (
           <>
             <label className="field-label">
@@ -656,7 +704,10 @@ function ShareDialog({
               Revoke
             </Button>
           )}
-          <Button onClick={save} disabled={busy || !details}>
+          <Button
+            onClick={save}
+            disabled={busy || !details || (lifetime === "date" && !date)}
+          >
             {details?.share ? "Save settings" : "Create share link"}
           </Button>
         </DialogFooter>

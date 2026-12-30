@@ -41,6 +41,20 @@ test("the copied link grants guest access but the bare slug does not", async ({
   await expect(direct).toHaveURL(/\/a\/field-notes$/);
 });
 
+test("opening the share dialog focuses no field, so no picker opens by itself", async ({
+  owner,
+}) => {
+  const item = await publish(owner);
+  const open = item.getByRole("button", { name: /Share Field/ });
+  const dialog = owner.getByRole("dialog");
+  await open.click();
+  await expect(dialog).toBeFocused();
+  await owner.keyboard.press("Escape");
+  await share(owner);
+  await open.click();
+  await expect(dialog).toBeFocused();
+});
+
 test("revocation closes active sessions and invalidates the old link even after re-sharing", async ({
   owner,
   guest,
@@ -125,7 +139,10 @@ test("shared view includes expiry and removes revoked links", async ({
   await item.getByRole("button", { name: /Share Field/ }).click();
   const dialog = owner.getByRole("dialog");
   await expect(dialog.getByText("Create share link")).toBeEnabled();
-  await dialog.getByLabel(/Expires at/).fill("2099-12-25T12:00");
+  // New links end after two weeks unless changed.
+  await expect(dialog.getByLabel("Link expires")).toHaveValue("14");
+  await dialog.getByLabel("Link expires").selectOption("date");
+  await dialog.getByLabel(/Expiry date/).fill("2099-12-25T12:00");
   await dialog.getByText("Create share link").click();
   await expect(dialog.locator("input[readonly]")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();

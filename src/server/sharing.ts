@@ -55,6 +55,9 @@ export function tokenHash(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+const DEFAULT_SHARE_DAYS = 14;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 export class SharingService {
   constructor(
     private readonly database: SqliteDatabase,
@@ -101,6 +104,10 @@ export class SharingService {
     );
   }
 
+  /**
+   * A new link ends after 14 days unless told otherwise; `null` never ends.
+   * Leaving `expiresAt` out keeps what an existing link has.
+   */
   enableShare(
     artifactId: string,
     commentsEnabled: boolean,
@@ -141,7 +148,9 @@ export class SharingService {
           encrypted.tag,
           commentsEnabled ? 1 : 0,
           now,
-          expiresAt ?? null,
+          expiresAt === undefined
+            ? new Date(Date.now() + DEFAULT_SHARE_DAYS * DAY_MS).toISOString()
+            : expiresAt,
         );
       row = this.rowForArtifact(artifactId)!;
     } else {
