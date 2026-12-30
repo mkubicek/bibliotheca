@@ -17,6 +17,7 @@
 > - **Use it on a foldable phone.** The open screen of an iPhone Duo had cramped controls, and comments covered the document; touch targets are now full size. [PR #13](https://github.com/mkubicek/bibliotheca/pull/13) · Upstream: not proposed
 > - **Share links that end on their own.** A link sent once stayed open until you remembered to revoke it; new links now last 14 days unless you choose otherwise. [PR #14](https://github.com/mkubicek/bibliotheca/pull/14) · Upstream: not proposed
 > - **Publish from a hosted chat.** Claude on the web had no way to get a file into the library; HTML and Markdown now go in as text, and `replace` publishes a revision. [PR #15](https://github.com/mkubicek/bibliotheca/pull/15) · Upstream: not proposed
+> - **Upload any file from a hosted chat.** A PDF made by Claude on the web could not reach the library; a secret made for one upload now lets its sandbox send the file. [PR #16](https://github.com/mkubicek/bibliotheca/pull/16) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -283,6 +284,7 @@ Agents fetch updates on demand. Reading, replying and resolving leave your unrea
 - Publish or rename with `publish` and `rename`. `publish` takes HTML and Markdown as plain text in `content`, or any supported file in `contentBase64`; an optional `sha256` checks that it arrived unchanged.
 - `replace` saves HTML or Markdown text as the next revision. It needs `expectedRevision`, so newer work is not overwritten, and `allowShared` while a guest link is active.
 - For large files, use `prepare_upload` or `prepare_replace` and check progress with `get_upload_status`.
+- A sandbox that does not hold the connection's credential, as in claude.ai, can still upload: it makes a secret for that one upload and passes its SHA-256 as `uploadSecretSha256`. The returned URL is on the library hostname and accepts `Authorization: Bearer bibup_<secret>` for 15 minutes. A replacement sent this way also needs `expectedRevision`, and `allowShared` while a guest link is active. The sandbox must be allowed to reach that hostname (claude.ai: Settings > Capabilities).
 
 Send the bytes within an hour by `PUT` to the returned same-origin URL. Include `Content-Type: application/octet-stream`, the exact content length and the preparing client's bearer header.
 
@@ -394,7 +396,7 @@ CLOUDFLARE_ACCESS_AGENT_READ_FEEDBACK=false
 CLOUDFLARE_ACCESS_AGENT_WRITE_COMMENTS=false
 ```
 
-That hostname serves only MCP and executor uploads. A signed-in client can do what an access token can: read, publish and organize artifacts, not share them. Set the last two values to `true` to let it read guest comments, or write comments. Remove the Access session in Cloudflare to revoke it. Executor uploads need a client that can send its own OAuth token with the `PUT`; hosted chat clients usually cannot. From those, send HTML or Markdown as `content` to `publish` or `replace`.
+That hostname serves only MCP and executor uploads. A signed-in client can do what an access token can: read, publish and organize artifacts, not share them. Set the last two values to `true` to let it read guest comments, or write comments. Remove the Access session in Cloudflare to revoke it. Executor uploads on this hostname need a client that can send its own OAuth token with the `PUT`; hosted chat clients usually cannot. From those, send HTML or Markdown as `content` to `publish` or `replace`, or upload any file with a [secret made for one upload](#cli-and-mcp). Behind Access, that needs `PUT /uploads/*` on the library hostname to reach Bibliotheca without a sign-in.
 
 ## Environment variables
 

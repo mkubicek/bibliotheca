@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -257,6 +258,182 @@ describe("MCP Streamable HTTP", () => {
       expect(
         await call("replace", { ...shared, allowShared: true }),
       ).toMatchObject({ failed: false, revision: 3 });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("takes an upload signed with its own secret and nothing else", async () => {
+    const client = await connectClient();
+    try {
+      const call = async (name: string, args: Record<string, unknown>) =>
+        responseJson(await client.callTool({ name, arguments: args })) as {
+          uploadId: string;
+          uploadUrl: string;
+          artifactId: string;
+          error?: { code: string };
+        };
+      const sha = (data: string | Buffer) =>
+        createHash("sha256").update(data).digest("hex");
+      const secret = "a1".repeat(32);
+      const other = "b2".repeat(32);
+      const bytes = Buffer.from("# Sent by a sandbox");
+      const file = {
+        filename: "note.md",
+        sizeBytes: bytes.length,
+        sha256: sha(bytes),
+      };
+      const prepared = await call("prepare_upload", {
+        ...file,
+        title: "Note",
+        slug: "note",
+        idempotencyKey: "one",
+        uploadSecretSha256: sha(secret),
+      });
+      const send = (url: string, key: string, body = bytes) => {
+        const target = new URL(url);
+        expect(target.origin).toBe(adminOrigin);
+        target.protocol = "http:";
+        return fetch(target, {
+          method: "PUT",
+          body,
+          headers: {
+            Authorization: "Bearer " + key,
+            "Content-Type": "application/octet-stream",
+          },
+        });
+      };
+      expect((await send(prepared.uploadUrl, "bibup_" + other)).status).toBe(
+        401,
+      );
+      expect((await send(prepared.uploadUrl, secret)).status).toBe(401);
+      await expect(connectClient("bibup_" + secret)).rejects.toThrow();
+      expect((await send(prepared.uploadUrl, "bibup_" + secret)).status).toBe(
+        201,
+      );
+      const { artifactId } = await call("get_upload_status", {
+        uploadId: prepared.uploadId,
+      });
+
+      const next = Buffer.from("# Revised");
+      const revision = {
+        id: artifactId,
+        filename: "note.md",
+        sizeBytes: next.length,
+        sha256: sha(next),
+        uploadSecretSha256: sha(other),
+      };
+      expect(
+        await call("prepare_replace", {
+          ...revision,
+          idempotencyKey: "no-revision",
+        }),
+      ).toMatchObject({ error: { code: "expected_revision_required" } });
+      const replacement = await call("prepare_replace", {
+        ...revision,
+        expectedRevision: 1,
+        idempotencyKey: "two",
+      });
+      // One upload's secret opens no other.
+      expect(
+        (await send(replacement.uploadUrl, "bibup_" + secret, next)).status,
+      ).toBe(401);
+      // A guest link made while the bytes were on their way still counts.
+      application.sharing.enableShare(artifactId, false);
+      expect(
+        (await send(replacement.uploadUrl, "bibup_" + other, next)).status,
+      ).toBe(409);
+      expect(await call("get_metadata", { id: artifactId })).toMatchObject({
+        revision: 1,
+        sha256: sha(bytes),
+      });
+      const allowed = await call("prepare_replace", {
+        ...revision,
+        expectedRevision: 1,
+        allowShared: true,
+        idempotencyKey: "three",
+      });
+      expect(
+        (await send(allowed.uploadUrl, "bibup_" + other, next)).status,
+      ).toBe(201);
+      expect(await call("get_metadata", { id: artifactId })).toMatchObject({
+        revision: 2,
+        sha256: sha(next),
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("ends a secret upload when its time or its token is gone", async () => {
+    const client = await connectClient();
+    try {
+      const secret = "d4".repeat(32);
+      const bytes = Buffer.from("# Late");
+      const sha = (data: string | Buffer) =>
+        createHash("sha256").update(data).digest("hex");
+      const prepare = async (slug: string) =>
+        responseJson(
+          await client.callTool({
+            name: "prepare_upload",
+            arguments: {
+              title: slug,
+              slug,
+              filename: "late.md",
+              sizeBytes: bytes.length,
+              sha256: sha(bytes),
+              idempotencyKey: slug,
+              uploadSecretSha256: sha(secret),
+            },
+          }),
+        ) as { uploadId: string };
+      const headers = {
+        Host: new URL(adminOrigin).host,
+        Authorization: "Bearer bibup_" + secret,
+        "Content-Type": "application/octet-stream",
+        "Content-Length": String(bytes.length),
+      };
+
+      // Started in time, finished after it ran out.
+      const slow = await prepare("slow");
+      const status = await new Promise<number>((resolve, reject) => {
+        const pending = http.request(
+          {
+            port,
+            host: "127.0.0.1",
+            method: "PUT",
+            path: "/uploads/" + slow.uploadId,
+            headers,
+          },
+          (response) => {
+            response.resume();
+            resolve(response.statusCode!);
+          },
+        );
+        pending.on("error", reject);
+        pending.write(bytes.subarray(0, 2));
+        setTimeout(() => {
+          application.database
+            .prepare(
+              "UPDATE executor_uploads SET expires_at = '2000-01-01' WHERE id = ?",
+            )
+            .run(slow.uploadId);
+          pending.end(bytes.subarray(2));
+        }, 200);
+      });
+      expect(status).toBeGreaterThanOrEqual(400);
+
+      const revoked = await prepare("revoked");
+      application.database.prepare("DELETE FROM access_tokens").run();
+      const refused = await fetch(
+        `${serverOrigin}/uploads/${revoked.uploadId}`,
+        { method: "PUT", body: bytes, headers },
+      );
+      expect(refused.status).toBe(401);
+      expect(await refused.json()).toMatchObject({
+        error: { code: "invalid_upload_credential" },
+      });
+      expect(application.artifacts.listArtifacts({})).toHaveLength(0);
     } finally {
       await client.close();
     }
