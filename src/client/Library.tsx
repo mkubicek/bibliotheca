@@ -5,10 +5,12 @@ import {
   connection,
   forgetLibrary,
   installed,
+  keepReading,
   NoAnswer,
   saveLibrary,
   savedLibrary,
   within,
+  type Api,
   type OfflineLibrary,
 } from "@/lib/offline";
 
@@ -78,10 +80,10 @@ export function Library() {
     setSaved(library);
     return true;
   }, []);
-  const save = useCallback(async (signal: AbortSignal) => {
+  const save = useCallback(async (api: Api, signal: AbortSignal) => {
     setStatus((current) => current || "Saving for offline…");
     try {
-      const skipped = await saveLibrary(signal);
+      const skipped = await saveLibrary(api, signal);
       setProblem("");
       setStatus(
         skipped === null
@@ -97,13 +99,16 @@ export function Library() {
       setProblem(error instanceof Error ? error.message : "Saving failed");
     }
   }, []);
-  const refreshed = useCallback(async () => {
-    if (!installed() || saving.current) return;
-    const stop = new AbortController();
-    saving.current = { stop, done: save(stop.signal) };
-    await saving.current.done;
-    saving.current = null;
-  }, [save]);
+  const refreshed = useCallback(
+    async (api: Api) => {
+      if (!installed() || saving.current) return;
+      const stop = new AbortController();
+      saving.current = { stop, done: save(api, stop.signal) };
+      await saving.current.done;
+      saving.current = null;
+    },
+    [save],
+  );
   const forget = useCallback(async () => {
     saving.current?.stop.abort();
     await saving.current?.done;
@@ -141,7 +146,15 @@ export function Library() {
   }, [saved, unreachable]);
 
   const device = useMemo(
-    () => ({ status, problem, start, refreshed, unreachable, forget }),
+    () => ({
+      status,
+      problem,
+      start,
+      refreshed,
+      keepReading: installed() ? keepReading : undefined,
+      unreachable,
+      forget,
+    }),
     [status, problem, start, refreshed, unreachable, forget],
   );
   if (failure)

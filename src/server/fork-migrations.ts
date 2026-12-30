@@ -13,6 +13,7 @@ const forkMigrations: Array<[string, (database: SqliteDatabase) => void]> = [
   ["comment-models", addCommentModels],
   ["upstream-agent-replies", moveUpstreamReplies],
   ["sandbox-uploads", addSandboxUploads],
+  ["reading-places", createReadingPlaces],
 ];
 
 export function applyForkMigrations(database: SqliteDatabase): void {
@@ -186,4 +187,12 @@ function addSandboxUploads(database: SqliteDatabase): void {
     ALTER TABLE executor_uploads ADD COLUMN expected_revision INTEGER;
     ALTER TABLE executor_uploads ADD COLUMN allow_shared INTEGER NOT NULL DEFAULT 0;
   `);
+}
+
+function createReadingPlaces(database: SqliteDatabase): void {
+  database.exec(`CREATE TABLE reading_places (
+    artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
+    place TEXT NOT NULL,
+    read_at TEXT NOT NULL
+  )`);
 }

@@ -456,6 +456,56 @@ const follow = `<script>(() => {
   mark();
 })()</script>`;
 
+// Remembers the paragraph at the top of the window. Its number and first words
+// lead back to it on any screen, and in a new revision.
+const places = `<script>(() => {
+  const kinds = "p,div,h1,h2,h3,h4,h5,h6,li,pre,blockquote,figcaption,td,th,dt,dd";
+  const blocks = [...document.querySelector("main").querySelectorAll(kinds)]
+    .filter((block) => !block.querySelector(kinds));
+  const words = (block) => block.textContent.replace(/\\s+/g, "").slice(0, 80);
+  // A paragraph's space begins where the last one ended, so that a picture
+  // between the two belongs to it.
+  function space(index) {
+    const { top, bottom } = blocks[index].getBoundingClientRect();
+    const before = index ? blocks[index - 1].getBoundingClientRect().bottom : -scrollY;
+    const start = Math.min(top, before);
+    return { start, height: bottom - start };
+  }
+  function tell() {
+    let low = 0, high = blocks.length - 1;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (blocks[middle].getBoundingClientRect().bottom > 0) high = middle;
+      else low = middle + 1;
+    }
+    const { start, height } = space(low);
+    const part = height ? Math.min(1, Math.max(0, -start / height)) : 0;
+    document.dispatchEvent(new CustomEvent("bibliotheca:place", {
+      detail: { at: low + 1, part, text: words(blocks[low]) },
+    }));
+  }
+  function find({ at, text }) {
+    const from = Math.min(blocks.length, at) - 1;
+    for (let away = 0; text && away < blocks.length; away++)
+      for (const index of [from - away, from + away])
+        if (blocks[index] && words(blocks[index]) === text) return index;
+    return from;
+  }
+  let waiting = 0;
+  document.addEventListener("bibliotheca:restore", ({ detail }) => {
+    if (!blocks.length) return;
+    if (detail) {
+      const { start, height } = space(find(detail));
+      scrollTo(0, scrollY + start + detail.part * height);
+    }
+    tell();
+    addEventListener("scroll", () => (waiting ||= setTimeout(() => {
+      waiting = 0;
+      tell();
+    }, 200)));
+  }, { once: true });
+})()</script>`;
+
 function sidebar(contents: NonNullable<Rendered["contents"]>) {
   if (contents.length < 2) return "";
   const items = contents.map(({ title, depth, anchor }) => {
@@ -509,6 +559,7 @@ function reader(
         content +
         "</main>" +
         (nav ? follow : "") +
+        places +
         "</body></html>"
       );
     },

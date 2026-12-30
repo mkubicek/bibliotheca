@@ -19,6 +19,7 @@ import {
 } from "./artifacts.js";
 import { FixedWindowRateLimiter, type AdminSession } from "./auth.js";
 import { tokenAccessLevels, type AgentSessions } from "./agent-permissions.js";
+import { readingSchema, type ReadingPlaces } from "./reading-places.js";
 import type { ThreadedComments } from "./threads.js";
 import { SharingService } from "./sharing.js";
 import {
@@ -82,12 +83,14 @@ export interface AdminRouterDependencies {
   sessions: AgentSessions;
   sharing: SharingService;
   comments: ThreadedComments;
+  places: ReadingPlaces;
 }
 
 export function createAdminApi(
   dependencies: AdminRouterDependencies,
 ): express.Router {
-  const { config, artifacts, sessions, sharing, comments } = dependencies;
+  const { config, artifacts, sessions, sharing, comments, places } =
+    dependencies;
   const router = express.Router();
   const loginLimiter = new FixedWindowRateLimiter(5, 15 * 60 * 1000);
   const globalLoginLimiter = new FixedWindowRateLimiter(25, 15 * 60 * 1000);
@@ -381,6 +384,7 @@ export function createAdminApi(
         artifact: ownerArtifact(artifact),
         comments: comments.listWithReplies(artifact.id),
         threads: comments.threads(artifact.id),
+        reading: places.get(artifact.id),
       })),
     });
   });
@@ -395,6 +399,15 @@ export function createAdminApi(
       `<!doctype html><img alt="" style="max-width:100%" src="data:${artifact.mediaType};base64,${contents.toString("base64")}">`;
     const hash = createHash("sha256").update(html).digest("hex");
     response.json(request.query.have === hash ? { hash } : { hash, html });
+  });
+
+  // Sent by the installed app for what was read without a connection.
+  router.put("/artifacts/:id/reading-place", (request, response) => {
+    const reading = parse(readingSchema, request.body);
+    if (!artifacts.getArtifact(request.params.id))
+      throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
+    places.save(request.params.id, reading);
+    response.status(204).end();
   });
 
   router.post("/artifacts/:id/read", (req, res) => {

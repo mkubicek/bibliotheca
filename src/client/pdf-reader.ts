@@ -36,6 +36,18 @@ document.addEventListener("bibliotheca:find", (event) => {
   wanted = (event as CustomEvent<Quote>).detail;
   turn();
 });
+/** A page, and how far down it the top of the view is, as a share of it. */
+interface ReaderPlace {
+  at: number;
+  part: number;
+}
+// Where the reader left off, or null. Like a comment, it can arrive early.
+let left: ReaderPlace | null | undefined;
+let resume = () => {};
+document.addEventListener("bibliotheca:restore", (event) => {
+  left = (event as CustomEvent<ReaderPlace | null>).detail;
+  resume();
+});
 const squeeze = (value: string) => value.replace(/\s+/g, "");
 
 const zooms = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3];
@@ -94,10 +106,8 @@ async function start() {
   let pinned: { page: number; at: number; entry?: HTMLElement } | null = null;
   const held = () =>
     pinned && Math.abs(scrollY - pinned.at) < 2 ? pinned : null;
-  /** The page showing the most of itself; the first of several equals. */
-  function current() {
-    const jumped = held();
-    if (jumped) return jumped.page;
+  /** The first page with something of it below the bar. */
+  function uppermost() {
     const top = bar.offsetHeight;
     let low = 0;
     let high = count - 1;
@@ -106,9 +116,17 @@ async function start() {
       if (sheets[middle].getBoundingClientRect().bottom > top) high = middle;
       else low = middle + 1;
     }
-    let page = low;
+    return low + 1;
+  }
+  /** The page showing the most of itself; the first of several equals. */
+  function current() {
+    const jumped = held();
+    if (jumped) return jumped.page;
+    const top = bar.offsetHeight;
+    const first = uppermost() - 1;
+    let page = first;
     let most = 0;
-    for (let index = low; index < count; index++) {
+    for (let index = first; index < count; index++) {
       const box = sheets[index].getBoundingClientRect();
       if (box.top >= innerHeight) break;
       const shown = Math.min(box.bottom, innerHeight) - Math.max(box.top, top);
@@ -129,9 +147,9 @@ async function start() {
   }
 
   /** Changes page sizes without moving what the reader is looking at. */
-  function keeping(change: () => void) {
+  function keeping(change: () => void, page = current()) {
     const jumped = held();
-    const sheet = sheets[current() - 1];
+    const sheet = sheets[page - 1];
     const before = sheet.getBoundingClientRect();
     const part = (bar.offsetHeight - before.top) / before.height;
     change();
@@ -263,12 +281,25 @@ async function start() {
   zoomIn.onclick = () => zoomTo(zooms[zooms.indexOf(zoom) + 1]);
   fitWidth.onclick = () => zoomTo(1);
 
+  /** Says where the reader is, once the frame around has asked for it. */
+  let telling = false;
+  function tell() {
+    if (!telling) return;
+    const at = uppermost();
+    const box = sheets[at - 1].getBoundingClientRect();
+    const down = (bar.offsetHeight - box.top) / box.height;
+    const part = Math.min(1, Math.max(0, down));
+    document.dispatchEvent(
+      new CustomEvent("bibliotheca:place", { detail: { at, part } }),
+    );
+  }
   let frame = 0;
   addEventListener("scroll", () => {
     frame ||= requestAnimationFrame(() => {
       frame = 0;
       report();
       void paint();
+      tell();
     });
   });
   let resized = 0;
@@ -309,6 +340,23 @@ async function start() {
   mark = await showContents(pdf, goTo, refit, report);
   // The sidebar may have taken some of the width.
   keeping(layout);
+  resume = () => {
+    if (left === undefined || telling) return;
+    // The space above the first page is no place to come back from.
+    if (left && (left.at > 1 || left.part > 0)) {
+      // It stands above the pages, which would move up when it goes.
+      message.hidden = true;
+      const box = sheets[Math.min(count, left.at) - 1].getBoundingClientRect();
+      const down = box.top + left.part * box.height - bar.offsetHeight;
+      scrollTo(scrollX, scrollY + down);
+      pinned = null;
+    }
+    telling = true;
+    report();
+    void paint();
+    tell();
+  };
+  resume();
   report();
   await paint();
   message.hidden = true;
@@ -318,10 +366,14 @@ async function start() {
   for (let page = 2; page <= count; page++) {
     const size = await sizeOf(page);
     if (size.width === first.width && size.height === first.height) continue;
-    keeping(() => {
-      sizes[page - 1] = size;
-      measure(page - 1);
-    });
+    // By the page at the top, which is also what the reader's place names.
+    keeping(
+      () => {
+        sizes[page - 1] = size;
+        measure(page - 1);
+      },
+      held() ? undefined : uppermost(),
+    );
     void paint();
   }
 }

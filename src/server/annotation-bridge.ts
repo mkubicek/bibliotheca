@@ -8,6 +8,11 @@
  * `data-annotation-paged` when only one page of it is present at a time, and
  * dispatch `bibliotheca:rendered` after changing it. A paged viewer also answers
  * `bibliotheca:find` by showing the page that holds the annotation in its detail.
+ *
+ * A viewer of long documents can also remember the reader's place. It answers
+ * `bibliotheca:restore`, whose detail is a place it named earlier or null, and
+ * from then on dispatches `bibliotheca:place` with the current one as its detail.
+ * The bridge adds whether it was the reader who moved there.
  */
 export const annotationBridge = `<script>(() => {
   "use strict";
@@ -185,7 +190,20 @@ export const annotationBridge = `<script>(() => {
     }
   }
 
+  // Restoring a place, a jump and a turned phone scroll too, but nobody reads on.
+  let moved = false, width = innerWidth;
+  for (const type of ["wheel", "touchmove", "pointerdown", "keydown"])
+    addEventListener(type, () => (moved = true), { capture: true, passive: true });
+  addEventListener("resize", () => {
+    if (innerWidth !== width) moved = false;
+    width = innerWidth;
+  });
+  document.addEventListener("bibliotheca:place", (event) => {
+    parent.postMessage({ type: "bibliotheca:place", place: event.detail, screen: scrollY / innerHeight, moved }, "*");
+  });
   addEventListener("message", (event) => {
+    if (event.source === parent && event.data?.type === "bibliotheca:restore")
+      document.dispatchEvent(new CustomEvent("bibliotheca:restore", { detail: event.data.place }));
     if (event.source !== parent || event.data?.type !== "bibliotheca:annotations" || !Array.isArray(event.data.annotations)) return;
     annotations = event.data.annotations.slice(0, 200).filter((annotation) => annotation
       && ["id", "quote", "prefix", "suffix"].every((key) => typeof annotation[key] === "string"));
@@ -194,6 +212,7 @@ export const annotationBridge = `<script>(() => {
     // Asked for by a click, so it is shown however often it was shown before.
     if (typeof event.data.reveal === "string") {
       focus = event.data.reveal;
+      moved = false;
       sought = null;
     }
     apply();

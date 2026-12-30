@@ -44,6 +44,21 @@ export function fallSilent(origin: string): () => void {
   };
 }
 
+/** Drops the connection on requests for this path. Returns what ends that. */
+export function drop(origin: string, path: string): () => void {
+  const server = servers.get(origin)!;
+  const [app] = server.listeners("request") as RequestListener[];
+  server.removeAllListeners("request");
+  server.on("request", (request, response) => {
+    if (request.url === path) request.socket.destroy();
+    else app(request, response);
+  });
+  return () => {
+    server.removeAllListeners("request");
+    server.on("request", app);
+  };
+}
+
 /** Answers like a proxy whose sign-in expired. Returns where it sends people. */
 export function demandSignIn(origin: string): string {
   const server = servers.get(origin)!;
@@ -138,6 +153,28 @@ export async function pressComment(shell: FrameLocator) {
       timeout: 2000,
     });
   }).toPass();
+}
+
+/** Selects this text in the open preview and comments on it. */
+export async function annotate(owner: Page, text: string) {
+  const shell = owner.frameLocator('iframe[title="Preview Field notes"]');
+  await shell
+    .frameLocator("#preview")
+    .getByText(text)
+    .evaluate((element) => {
+      // A reader selects what is on screen.
+      element.scrollIntoView({ block: "center" });
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const selection = getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+    });
+  await pressComment(shell);
+  await shell.getByPlaceholder("Add an annotation").fill("Look at " + text);
+  await shell.getByRole("button", { name: "Save annotation" }).click();
+  await expect(shell.getByText("Look at " + text)).toBeVisible();
 }
 
 export async function login(page: Page, secret = password) {

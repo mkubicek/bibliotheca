@@ -1,4 +1,5 @@
 import { documentTypes } from "./documents/formats.js";
+import { readingShellScript } from "./reading-shell.js";
 import { threadShellScript, threadShellStyle } from "./thread-shell.js";
 import { viewerLayoutStyle } from "./viewer-layout.js";
 export function renderShareShell(sample?: { logo: string; data: unknown }) {
@@ -104,9 +105,11 @@ export const shareShellScript = `(() => {
   document.getElementById("commentsClose").addEventListener("click", () => setCommentsOpen(false));
 
   ${threadShellScript}
+  ${readingShellScript}
   function sendAnnotations(reveal) {
     const iframe = document.getElementById("preview");
     if (!iframe.contentWindow) return;
+    if (typeof reveal === "string") jumped();
     iframe.contentWindow.postMessage({
       type: "bibliotheca:annotations",
       canAnnotate: Boolean(currentData?.previewGrants?.annotation),
@@ -152,6 +155,10 @@ export const shareShellScript = `(() => {
     const iframe = document.getElementById("preview");
     const value = event.data;
     if (event.source !== iframe.contentWindow) return;
+    if (value?.type === "bibliotheca:place" && currentData?.reading !== undefined) {
+      placeChanged(value);
+      return;
+    }
     if (value?.type === "bibliotheca:open" && currentComments.some((item) => item.id === value.id)) {
       setCommentsOpen(true);
       pick(value.id);
@@ -273,7 +280,11 @@ export const shareShellScript = `(() => {
   function configurePreview(data) {
     const iframe = document.getElementById("preview");
     const previewable = ["html", "markdown", "png", "jpeg", ...${JSON.stringify(documentTypes)}].includes(data.artifact.fileType);
-    iframe.addEventListener("load", sendAnnotations);
+    iframe.addEventListener("load", () => {
+      restorePlace();
+      sendAnnotations();
+    });
+    awaitPlace(iframe);
     if (!previewable) {
       iframe.classList.add("hidden");
       document.getElementById("downloadOnly").classList.remove("hidden");

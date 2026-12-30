@@ -23,6 +23,7 @@
 > - **Read PDFs by scrolling.** The preview showed one page with two buttons; pages now follow each other, with the document's contents beside them, page jump and zoom. [PR #22](https://github.com/mkubicek/bibliotheca/pull/22) · Upstream: not proposed
 > - **Find your way around a book.** An EPUB was one long page without its figures; its contents now stand beside the text and its pictures are shown. [PR #23](https://github.com/mkubicek/bibliotheca/pull/23) · Upstream: not proposed
 > - **Read on an iPhone without a connection.** The library opened to an error page on a plane or in a tunnel; added to the Home Screen, it now keeps your documents and comments on the phone. [PR #24](https://github.com/mkubicek/bibliotheca/pull/24) · Upstream: not proposed
+> - **Continue where you stopped reading.** A PDF or book always opened on its first page; it now opens where you left it, on any of your devices. [PR #25](https://github.com/mkubicek/bibliotheca/pull/25) · Upstream: not proposed
 > - **Markdown shows code and quotes as written.** In code, `a < b` appeared as `a &lt; b`, and a quoted passage stayed plain text behind its `>`. [PR #27](https://github.com/mkubicek/bibliotheca/pull/27) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
@@ -89,6 +90,7 @@ The video starts in the offline demo, then switches to a live server. An agent p
 - **Keep the conversation on the artifact.** Reply to a comment in the preview, and resolve it when it is settled. Replies are private: you and your agents see them, guests with a share link never do.
 - **Comment on a passage.** Select text in the preview and press **Comment**; ⌘ or Ctrl with Enter saves. A highlight opens its comment, and a comment scrolls to its highlight.
 - **Point at a comment.** **Copy link**, under a comment in the preview, gives a private link that opens the artifact at that comment, turning to its PDF page. It works only in your signed-in browser and grants no access. `list_comments` returns the same link.
+- **Continue where you stopped.** A PDF, EPUB or DOCX opens at the place where you left it, on whichever device you read next. Only you have such a place: guests start at the top, and nothing about their reading is stored. Only your own scrolling changes it: opening a document, turning the phone or a look at a comment does not. The app on your Home Screen also keeps it if the connection goes while you read.
 - **Control access.** Copy a private link for your own signed-in browser, or create a guest link with comments. It expires after 14 days unless you pick another time or never. **All shared** lists active links, expiry times and unread feedback. Moving an artifact preserves its links. Replacing or restoring it changes what guests see. A comment follows its quoted text to the new version when that text can be placed unambiguously; otherwise it shows as belonging to a previous version.
 - **Read on any screen.** Choose **System**, **Light** or **Dark** in **Settings → Appearance**. Your browser remembers the choice. Guest links follow the guest’s system theme. HTML runs in a sandbox, Markdown escapes raw HTML, and the current document opens inline. A separate content hostname enables interactive HTML and text annotations. Historical previews disable scripts.
 
@@ -104,13 +106,13 @@ The current revision opens in the owner preview and guest link. Downloads always
 | EPUB   | Chapters with contents that mark where you are, and pictures | With a separate content hostname |
 | DOCX   | Reflowed main document paragraphs                            | With a separate content hostname |
 
-The EPUB reader lists the book's contents beside it, marking the place being read. It typesets MathML formulas and shows the pictures stored in the book: PNG, JPEG, GIF, WebP and SVG, up to 24 MiB of them. An SVG is shown as an image, so nothing inside it runs. The DOCX reader omits pictures. Neither loads external resources, runs macros or keeps page layout. Both require readable UTF-8 XML, with a 16 MiB cumulative limit on decompressed XML. Encrypted books and image-only books are unsupported. Complex PDFs may need the original download. Search looks inside all three, and MCP `get` returns their text.
+The EPUB reader lists the book's contents beside it, marking the place being read. It typesets MathML formulas and shows the pictures stored in the book: PNG, JPEG, GIF, WebP and SVG, up to 24 MiB of them. An SVG is shown as an image, so nothing inside it runs. The DOCX reader omits pictures. Neither loads external resources, runs macros or keeps page layout. Both remember your place only with a separate content hostname, because it takes a script. Both require readable UTF-8 XML, with a 16 MiB cumulative limit on decompressed XML. Encrypted books and image-only books are unsupported. Complex PDFs may need the original download. Search looks inside all three, and MCP `get` returns their text.
 
 ### Add a viewer
 
 Viewers are trusted TypeScript modules compiled into the application. There is no runtime plugin loader. Add the extension and MIME type to `src/server/documents/formats.ts`, then register three functions in `src/server/documents/index.ts`: `validate` (is this really such a file), `preview` (the page to show) and `text` (what a reader can select on it). Uploads, the sandboxed preview, sharing, comments, search and agent access follow from those. The type checker requires a viewer for every format, and another format needs no database migration.
 
-Prefer static, escaped HTML for text readers. The host supplies the annotation bridge, permissions and sandbox. Reserve `scripted` for reviewed, bundled reader code working with inert bytes. It permits JavaScript even on single-origin deployments. Never forward executable document markup. Test rejected inputs, guest rendering and original downloads before enabling a format.
+Prefer static, escaped HTML for text readers. The host supplies the annotation bridge, permissions and sandbox. Reserve `scripted` for reviewed, bundled reader code working with inert bytes. It permits JavaScript even on single-origin deployments. Never forward executable document markup. A viewer of long documents can remember the reader’s place by answering `bibliotheca:restore`, as `src/server/annotation-bridge.ts` describes. Test rejected inputs, guest rendering and original downloads before enabling a format.
 
 ## Reading without a connection
 
@@ -118,6 +120,7 @@ On an iPhone, open the library in Safari, choose **Share → Add to Home Screen*
 
 - The app opens the copy when the server does not answer within a few seconds, and tries again every 15 seconds. If it can open neither, it says why.
 - The copy is updated while the app is open. iOS does not let a web app do this in the background, so open it once before you leave.
+- Where you stop reading is kept on the phone and passed on when the app next has a connection. The place you read last counts.
 - The newest artifacts are kept first, up to about 300 MB. Older ones are listed but cannot be opened offline.
 - Only the installed app keeps a copy; a browser tab does not. **Sign out** deletes it from the phone.
 - A saved document stays as isolated as a served one: it opens in a sandboxed frame on `CONTENT_ORIGIN`, without access to the library or the network. An installation with a single origin has no such place, so it saves nothing.

@@ -5,8 +5,8 @@ it("reads EPUB spine order without importing executable markup or resource URLs"
   const html = await viewers.epub.preview(epub);
   expect(html).toMatch(/First &amp; foremost.*Final chapter/);
   expect(html).not.toMatch(/bad|onclick|tracker/);
-  // The one script is the reader's own, outside the book's text.
-  expect(html.match(/<script/g)).toHaveLength(1);
+  // Both scripts are the reader's own, outside the book's text.
+  expect(html.match(/<script/g)).toHaveLength(2);
   expect(html.slice(0, html.indexOf("</main>"))).not.toContain("script");
   // The picture-only cover adds no blank page, only the two chapters do.
   expect(html.match(/<hr>/g)).toHaveLength(1);
