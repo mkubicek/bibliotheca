@@ -23,6 +23,7 @@
 > - **Open artifacts without a waiting screen.** "Checking access…" flashed before every artifact, and a share link loaded the page twice. [PR #20](https://github.com/mkubicek/bibliotheca/pull/20) · Upstream: not proposed
 > - **Comment without the panel getting in the way.** Selecting text opened the comments and moved the document; now a button offers it, highlights and comments lead to each other, and the comment link is in the preview. [PR #21](https://github.com/mkubicek/bibliotheca/pull/21) · Upstream: not proposed
 > - **Read PDFs by scrolling.** The preview showed one page with two buttons; pages now follow each other, with the document's contents beside them, page jump and zoom. [PR #22](https://github.com/mkubicek/bibliotheca/pull/22) · Upstream: not proposed
+> - **Find your way around a book.** An EPUB was one long page without its figures; its contents now stand beside the text and its pictures are shown. [PR #23](https://github.com/mkubicek/bibliotheca/pull/23) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -97,13 +98,13 @@ The video starts in the offline demo, then switches to a live server. An agent p
 
 The current revision opens in the owner preview and guest link. Downloads always return the original bytes. Historical document revisions are download-only. Back up the data directory before upgrading, and do not go back to a build without these viewers once you have uploaded an EPUB or DOCX.
 
-| Format | Preview                                  | Text annotations                 |
-| ------ | ---------------------------------------- | -------------------------------- |
-| PDF    | Scrolling pages, bookmarks and zoom      | Yes, with selectable text        |
-| EPUB   | Reflowed XHTML chapters in reading order | With a separate content hostname |
-| DOCX   | Reflowed main document paragraphs        | With a separate content hostname |
+| Format | Preview                                                      | Text annotations                 |
+| ------ | ------------------------------------------------------------ | -------------------------------- |
+| PDF    | Scrolling pages, bookmarks and zoom                          | Yes, with selectable text        |
+| EPUB   | Chapters with contents that mark where you are, and pictures | With a separate content hostname |
+| DOCX   | Reflowed main document paragraphs                            | With a separate content hostname |
 
-EPUB and DOCX readers omit images, external resources, macros and page layout. They require readable UTF-8 XML, with a 16 MiB cumulative limit on decompressed XML. Encrypted books and image-only books are unsupported. Complex PDFs may need the original download. Search looks inside all three, and MCP `get` returns their text.
+The EPUB reader lists the book's contents beside it, marking the place being read. It typesets MathML formulas and shows the pictures stored in the book: PNG, JPEG, GIF, WebP and SVG, up to 24 MiB of them. An SVG is shown as an image, so nothing inside it runs. The DOCX reader omits pictures. Neither loads external resources, runs macros or keeps page layout. Both require readable UTF-8 XML, with a 16 MiB cumulative limit on decompressed XML. Encrypted books and image-only books are unsupported. Complex PDFs may need the original download. Search looks inside all three, and MCP `get` returns their text.
 
 ### Add a viewer
 

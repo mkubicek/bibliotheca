@@ -15,24 +15,29 @@ export async function archive(bytes: Buffer) {
         throw Error("Invalid archive");
       entries.set(entry.fileName, entry);
     }
-    let remaining = 16 * 1024 * 1024;
+    // Pictures have an allowance of their own, so they cannot use up the text's.
+    const left = { text: 16 * 1024 * 1024, pictures: 24 * 1024 * 1024 };
+    async function take(name: string, kind: keyof typeof left) {
+      const entry = entries.get(name);
+      if (!entry || entry.uncompressedSize > left[kind])
+        throw Error("Missing or oversized entry");
+      const stream = await zip.openReadStreamPromise(entry);
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) {
+        left[kind] -= chunk.length;
+        if (left[kind] < 0) throw Error("Archive too large");
+        chunks.push(chunk);
+      }
+      return Buffer.concat(chunks);
+    }
     return {
       close: () => zip.close(),
       async read(name: string) {
-        const entry = entries.get(name);
-        if (!entry || entry.uncompressedSize > remaining)
-          throw Error("Missing or oversized entry");
-        const stream = await zip.openReadStreamPromise(entry);
-        const chunks: Buffer[] = [];
-        for await (const chunk of stream) {
-          remaining -= chunk.length;
-          if (remaining < 0) throw Error("Archive too large");
-          chunks.push(chunk);
-        }
         return new TextDecoder("utf-8", { fatal: true }).decode(
-          Buffer.concat(chunks),
+          await take(name, "text"),
         );
       },
+      picture: (name: string) => take(name, "pictures"),
     };
   } catch (error) {
     zip.close();
