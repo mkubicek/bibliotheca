@@ -215,7 +215,12 @@ export function createAdminApi(
   });
 
   router.get("/mcp-configuration", (_request, response) => {
-    response.json({ tokens: sessions.listTokens() });
+    // Apps that sign in themselves need the other hostname, not this one.
+    const agents = config.accessSignIn?.agents;
+    response.json({
+      tokens: sessions.listTokens(),
+      signInUrl: agents && new URL("/mcp", agents.origin).href,
+    });
   });
 
   router.use((request, response, next) => {

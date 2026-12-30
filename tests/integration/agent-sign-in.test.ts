@@ -71,6 +71,7 @@ async function library({
 /** The standard SDK client, on a real socket, as Access would forward it. */
 async function connect(
   application: Awaited<ReturnType<typeof library>>["application"],
+  endpoint = "/mcp",
 ) {
   const server = application.app.listen(0, "127.0.0.1");
   await new Promise((resolve) => server.once("listening", resolve));
@@ -108,7 +109,7 @@ async function connect(
   };
   const client = new Client({ name: "oauth-client", version: "1.0.0" });
   await client.connect(
-    new StreamableHTTPClientTransport(new URL("/mcp", agentOrigin), {
+    new StreamableHTTPClientTransport(new URL(endpoint, agentOrigin), {
       fetch: forward,
     }),
   );
@@ -171,6 +172,50 @@ it("serves MCP to a client that Access signed in", async () => {
     .expect(200);
   expect(listed.body.artifacts).toHaveLength(1);
 });
+
+it("serves MCP to a client that was given the bare hostname", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { application } = await library();
+  const { client } = await connect(application, "/");
+  const { tools } = await client.listTools();
+  expect(tools.map((tool) => tool.name)).toContain("publish");
+
+  const root = () =>
+    request(application.app)
+      .post("/")
+      .set("Host", agentHost)
+      .set("Accept", "application/json, text/event-stream");
+  await root().send(initialize).expect(401);
+  await root()
+    .set(header, await assertion())
+    .set("Origin", "https://evil.example.com")
+    .send(initialize)
+    .expect(403);
+  expect(console.warn).toHaveBeenCalledWith(
+    "Agent sign-in refused the Origin:",
+    "https://evil.example.com",
+  );
+  await request(application.app)
+    .get("/")
+    .set("Host", agentHost)
+    .set(header, await assertion())
+    .expect(405);
+});
+
+it.each([
+  [true, `${agentOrigin}/mcp`],
+  [false, undefined],
+])(
+  "tells the owner where apps that sign in connect (%s)",
+  async (agents, expected) => {
+    const { admin } = await library({ agents });
+    const { body } = await admin
+      .get("/api/mcp-configuration")
+      .set("Host", adminHost)
+      .expect(200);
+    expect(body.signInUrl).toBe(expected);
+  },
+);
 
 it("gives upload links on the agent hostname and accepts the upload there", async () => {
   const { application } = await library();
@@ -291,7 +336,7 @@ it("serves nothing but MCP and uploads, and no session for the library", async (
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const { application } = await library();
   const signed = await assertion();
-  for (const path of ["/", "/api/session", "/api/artifacts", "/a/x"]) {
+  for (const path of ["/api/session", "/api/artifacts", "/a/x"]) {
     const response = await request(application.app)
       .get(path)
       .set("Host", agentHost)
