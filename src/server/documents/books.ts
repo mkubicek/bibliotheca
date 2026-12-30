@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import type { Viewer } from "./index.js";
 import { archive, escapeText, parse, unescapeText } from "./archive.js";
+import { darkMedia } from "../markdown.js";
 type Book = Awaited<ReturnType<typeof archive>>;
 
 async function docx(book: Book) {
@@ -100,7 +101,9 @@ async function epub(book: Book) {
       posix.dirname(opf),
       decodeURIComponent(href.split("#")[0]),
     );
-    parts.push(chapter(await book.read(path)));
+    const content = chapter(await book.read(path));
+    // A picture-only cover would otherwise open the book on a blank page.
+    if (unescapeText(content).trim()) parts.push(content);
   }
   return parts.join("<hr>");
 }
@@ -125,9 +128,11 @@ function reader(render: (book: Book) => Promise<string>): Viewer {
         return false;
       }
     },
-    async preview(bytes) {
+    async preview(bytes, theme) {
       return (
-        '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light dark}body{max-width:68ch;margin:auto;padding:5vw;font:1.15rem/1.65 Georgia,serif;overflow-wrap:anywhere}hr{margin:3em 0}pre{white-space:pre-wrap}</style></head><body>' +
+        '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light;background:#fff;color:#171717}@media ' +
+        darkMedia(theme) +
+        "{html{color-scheme:dark;background:#191a1e;color:#eee}}body{max-width:68ch;margin:auto;padding:5vw;font:1.15rem/1.65 Georgia,serif;overflow-wrap:anywhere}hr{margin:3em 0}pre{white-space:pre-wrap}</style></head><body>" +
         (await body(bytes)) +
         "</body></html>"
       );

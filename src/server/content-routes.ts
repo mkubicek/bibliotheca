@@ -284,7 +284,7 @@ export function createContentApp(
       );
       response
         .type("html")
-        .send(injectAnnotationBridge(await viewer.preview(contents)));
+        .send(injectAnnotationBridge(await viewer.preview(contents, theme)));
       return;
     }
     response.setHeader(

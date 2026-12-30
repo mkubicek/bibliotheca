@@ -36,6 +36,39 @@ for (const [type, buffer] of [
   );
 }
 
+for (const [type, buffer] of [
+  ["docx", docx],
+  ["epub", epub],
+] as const) {
+  // The frames around a book are white, so it has to paint its own page.
+  test(
+    type + " is readable in dark mode and follows the theme",
+    async ({ owner }) => {
+      await owner.emulateMedia({ colorScheme: "dark" });
+      const item = await publish(owner, {
+        name: "book." + type,
+        mimeType: formats[type],
+        buffer,
+      });
+      const page = owner
+        .frameLocator('iframe[title="Preview Field notes"]')
+        .frameLocator("#preview")
+        .locator("html");
+      await item.getByRole("button", { name: /Preview/ }).click();
+      await expect(page).toHaveCSS("background-color", "rgb(25, 26, 30)");
+      await expect(page).toHaveCSS("color", "rgb(238, 238, 238)");
+
+      await owner.evaluate(() =>
+        localStorage.setItem("bibliotheca.theme", "light"),
+      );
+      // The library reopens the preview that was showing.
+      await owner.reload();
+      await expect(page).toHaveCSS("background-color", "rgb(255, 255, 255)");
+      await expect(page).toHaveCSS("color", "rgb(23, 23, 23)");
+    },
+  );
+}
+
 test("pdf text can be annotated, and the highlight follows its page", async ({
   owner,
   guest,
