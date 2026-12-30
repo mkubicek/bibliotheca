@@ -96,6 +96,7 @@ describe("MCP Streamable HTTP", () => {
         "prepare_upload",
         "publish",
         "rename",
+        "replace",
       ]);
 
       const published = responseJson(
@@ -192,6 +193,70 @@ describe("MCP Streamable HTTP", () => {
         text: "# Draft",
         artifact: { revision: 1 },
       });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("publishes and revises HTML and Markdown sent as plain text", async () => {
+    const client = await connectClient();
+    try {
+      const call = async (name: string, args: Record<string, unknown>) => {
+        const response = await client.callTool({ name, arguments: args });
+        const body = responseJson(response);
+        return { ...body, failed: response.isError === true } as Record<
+          string,
+          unknown
+        >;
+      };
+      const sha = (text: string) =>
+        createHash("sha256").update(text).digest("hex");
+      const draft = "# Zürich – draft\r\n\n  indented 🎈\n";
+      const note = { title: "Note", slug: "note", filename: "note.md" };
+      for (const [args, code] of [
+        [{ content: draft, sha256: sha("other") }, "checksum_mismatch"],
+        [{ content: draft, contentBase64: "IyBB" }, "invalid_content"],
+        [{}, "invalid_content"],
+        [{ content: draft, filename: "note.pdf" }, "invalid_content"],
+      ] as const)
+        expect(await call("publish", { ...note, ...args })).toMatchObject({
+          failed: true,
+          error: { code },
+        });
+      expect(await call("list", {})).toMatchObject({ artifacts: [] });
+
+      const published = await call("publish", {
+        ...note,
+        content: draft,
+        sha256: sha(draft),
+      });
+      expect(published).toMatchObject({ revision: 1, sha256: sha(draft) });
+      const id = String(published.id);
+      expect(await call("get", { id })).toMatchObject({ text: draft });
+
+      const revise = { id, content: "# Final" };
+      expect(
+        await call("replace", { ...revise, expectedRevision: 2 }),
+      ).toMatchObject({ error: { code: "stale_revision" } });
+      expect(
+        await call("replace", { ...revise, expectedRevision: 1 }),
+      ).toMatchObject({ failed: false, revision: 2, sha256: sha("# Final") });
+      expect(
+        await call("replace", { ...revise, expectedRevision: 1 }),
+      ).toMatchObject({ error: { code: "stale_revision" } });
+      expect(await call("get", { id, revision: 1 })).toMatchObject({
+        text: draft,
+      });
+
+      application.sharing.enableShare(id, false);
+      const shared = { id, content: "# Seen by guests", expectedRevision: 2 };
+      expect(await call("replace", shared)).toMatchObject({
+        error: { code: "artifact_shared" },
+      });
+      expect(await call("get", { id })).toMatchObject({ text: "# Final" });
+      expect(
+        await call("replace", { ...shared, allowShared: true }),
+      ).toMatchObject({ failed: false, revision: 3 });
     } finally {
       await client.close();
     }

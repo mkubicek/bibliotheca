@@ -16,6 +16,7 @@
 > - **Up to date with upstream v0.1.1, without showing guests what agents write.** Brings previews over plain HTTP, agents that resolve comments, one **Comment access** choice per token and a list of all settings. Agent replies stay private here; upstream shows them to guests. [Upstream changes](https://github.com/iosifache/bibliotheca/compare/a0e583f...f38ae84) · Upstream: already there, except the privacy rule
 > - **Use it on a foldable phone.** The open screen of an iPhone Duo had cramped controls, and comments covered the document; touch targets are now full size. [PR #13](https://github.com/mkubicek/bibliotheca/pull/13) · Upstream: not proposed
 > - **Share links that end on their own.** A link sent once stayed open until you remembered to revoke it; new links now last 14 days unless you choose otherwise. [PR #14](https://github.com/mkubicek/bibliotheca/pull/14) · Upstream: not proposed
+> - **Publish from a hosted chat.** Claude on the web had no way to get a file into the library; HTML and Markdown now go in as text, and `replace` publishes a revision. [PR #15](https://github.com/mkubicek/bibliotheca/pull/15) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -279,7 +280,8 @@ Agents fetch updates on demand. Reading, replying and resolving leave your unrea
 
 - Browse with `list_folders` and `list`. Inspect a file with `get_metadata` or fetch a specific revision with `get`.
 - Use `create_folder` with a `path`, `move_folder` with a `path` and destination `parent`, or `move` with an artifact `id` and destination `folder`. The `folder` argument on `list`, `publish` and `prepare_upload` accepts paths such as `/Reports`.
-- Publish or rename with `publish` and `rename`.
+- Publish or rename with `publish` and `rename`. `publish` takes HTML and Markdown as plain text in `content`, or any supported file in `contentBase64`; an optional `sha256` checks that it arrived unchanged.
+- `replace` saves HTML or Markdown text as the next revision. It needs `expectedRevision`, so newer work is not overwritten, and `allowShared` while a guest link is active.
 - For large files, use `prepare_upload` or `prepare_replace` and check progress with `get_upload_status`.
 
 Send the bytes within an hour by `PUT` to the returned same-origin URL. Include `Content-Type: application/octet-stream`, the exact content length and the preparing client's bearer header.
@@ -392,7 +394,7 @@ CLOUDFLARE_ACCESS_AGENT_READ_FEEDBACK=false
 CLOUDFLARE_ACCESS_AGENT_WRITE_COMMENTS=false
 ```
 
-That hostname serves only MCP and executor uploads. A signed-in client can do what an access token can: read, publish and organize artifacts, not share them. Set the last two values to `true` to let it read guest comments, or write comments. Remove the Access session in Cloudflare to revoke it. Executor uploads need a client that can send its own OAuth token with the `PUT`; hosted chat clients usually cannot.
+That hostname serves only MCP and executor uploads. A signed-in client can do what an access token can: read, publish and organize artifacts, not share them. Set the last two values to `true` to let it read guest comments, or write comments. Remove the Access session in Cloudflare to revoke it. Executor uploads need a client that can send its own OAuth token with the `PUT`; hosted chat clients usually cannot. From those, send HTML or Markdown as `content` to `publish` or `replace`.
 
 ## Environment variables
 

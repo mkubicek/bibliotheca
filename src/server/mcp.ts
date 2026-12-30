@@ -4,7 +4,8 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod/v4";
 import type { AppConfig } from "./config.js";
-import type { ArtifactRepository } from "./artifacts.js";
+import { ArtifactError, type ArtifactRepository } from "./artifacts.js";
+import { createHash } from "node:crypto";
 import type { AgentSessions } from "./agent-permissions.js";
 import { isDocument } from "./documents/formats.js";
 import { viewers } from "./documents/index.js";
@@ -51,6 +52,55 @@ function toolError(
 function validBase64(value: string): boolean {
   return Buffer.from(value, "base64").toString("base64") === value;
 }
+
+const digest = (bytes: Buffer) =>
+  createHash("sha256").update(bytes).digest("hex");
+
+// What publish and replace were given, as the bytes to store.
+function fileBytes(input: {
+  filename: string;
+  content?: string;
+  contentBase64?: string;
+  sha256?: string;
+}): Buffer {
+  const { filename, content, contentBase64, sha256 } = input;
+  if ((content === undefined) === (contentBase64 === undefined))
+    throw new ArtifactError(
+      "invalid_content",
+      "Send either content or contentBase64",
+    );
+  if (content !== undefined && !/\.(html?|md|markdown)$/i.test(filename))
+    throw new ArtifactError(
+      "invalid_content",
+      "content is only for HTML and Markdown filenames",
+    );
+  if (contentBase64 !== undefined && !validBase64(contentBase64))
+    throw new ArtifactError("invalid_base64", "contentBase64 is invalid");
+  const bytes =
+    content !== undefined
+      ? Buffer.from(content, "utf8")
+      : Buffer.from(contentBase64!, "base64");
+  if (sha256 && sha256.toLowerCase() !== digest(bytes))
+    throw new ArtifactError(
+      "checksum_mismatch",
+      "The received content does not match sha256, so nothing was saved",
+    );
+  return bytes;
+}
+
+const textContent = z
+  .string()
+  .min(1)
+  .describe(
+    "The HTML or Markdown file as plain text. Do not base64-encode a file yourself.",
+  );
+const checksum = z
+  .string()
+  .regex(/^[A-Fa-f0-9]{64}$/)
+  .optional()
+  .describe("SHA-256 of the file, to check that it arrived unchanged");
+const credentialNote =
+  " The PUT needs this connection's own credential, which a hosted chat sandbox such as claude.ai does not have: there, send HTML or Markdown as content to publish or replace.";
 
 function createServer(dependencies: McpDependencies): McpServer {
   const { artifacts, config, uploads } = dependencies;
@@ -289,7 +339,8 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Prepare executor upload",
       description:
-        "Prepare an idempotent, expiring PUT authenticated with the same bearer token for original artifact bytes.",
+        "Prepare an idempotent, expiring PUT authenticated with the same bearer token for original artifact bytes." +
+        credentialNote,
       inputSchema: {
         title: z.string().min(1).max(200),
         slug: z.string().min(1).max(100),
@@ -325,7 +376,8 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Prepare artifact replacement",
       description:
-        "Prepare an idempotent PUT authenticated with the same bearer token that creates a new revision of an existing artifact. The existing slug and URL remain unchanged.",
+        "Prepare an idempotent PUT authenticated with the same bearer token that creates a new revision of an existing artifact. The existing slug and URL remain unchanged." +
+        credentialNote,
       inputSchema: {
         id: z.string().uuid(),
         filename: z.string().min(1).max(255),
@@ -369,44 +421,89 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Publish private artifact",
       description:
-        "Create one private artifact. This operation never enables sharing.",
+        "Create one private artifact. This operation never enables sharing. Pass HTML or Markdown as content. For a PDF or other binary file, publish its HTML or Markdown source instead, or ask the owner to upload it.",
       inputSchema: {
         title: z.string().min(1).max(200),
         slug: z.string().min(1).max(100),
         filename: z.string().min(1).max(255),
-        contentBase64: z.string().min(1),
+        content: textContent.optional(),
+        contentBase64: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Only for programs that encode the file's bytes"),
+        sha256: checksum,
         folder: path.optional(),
         folderId: z.string().uuid().nullable().optional(),
       },
     },
-    async ({ title, slug, filename, contentBase64, folderId, folder }) => {
-      if (!validBase64(contentBase64))
-        return {
-          isError: true,
-          ...result({
-            error: {
-              code: "invalid_base64",
-              message: "contentBase64 is invalid",
-            },
-          }),
-        };
+    async ({ title, slug, folderId, folder, ...file }) => {
       try {
+        const contents = fileBytes(file);
         const artifact = await artifacts.createArtifact({
           title,
           slug,
           folderId: destination(folder, folderId),
-          file: {
-            originalName: filename,
-            contents: Buffer.from(contentBase64, "base64"),
-          },
+          file: { originalName: file.filename, contents },
         });
         return result({
           id: artifact.id,
           adminUrl: `${config.adminOrigin.origin}/?view=${artifact.id}`,
           private: true,
+          revision: artifact.revision,
+          sizeBytes: artifact.sizeBytes,
+          sha256: artifact.sha256,
         });
       } catch (error) {
         return toolError(error, "publish_failed", "Publish failed");
+      }
+    },
+  );
+
+  server.registerTool(
+    "replace",
+    {
+      title: "Replace artifact with text",
+      description:
+        "Save HTML or Markdown as the next revision of an existing artifact. The URL stays, and comments follow their text.",
+      inputSchema: {
+        id: z.string().uuid(),
+        content: textContent,
+        expectedRevision: z
+          .number()
+          .int()
+          .positive()
+          .describe("The revision you based this on, from get or get_metadata"),
+        filename: z.string().min(1).max(255).optional(),
+        sha256: checksum,
+        allowShared: z
+          .boolean()
+          .optional()
+          .describe(
+            "Required if a guest link is active, because guests see the new revision. Ask the owner first.",
+          ),
+      },
+    },
+    async ({ id, expectedRevision, allowShared, ...input }) => {
+      try {
+        const check = () =>
+          artifacts.assertReplaceable(id, expectedRevision, allowShared);
+        const filename = input.filename ?? check().originalName;
+        const contents = fileBytes({ ...input, filename });
+        const artifact = await artifacts.replaceArtifact(
+          id,
+          { originalName: filename, contents },
+          { beforeCommit: check },
+        );
+        return result({
+          id,
+          adminUrl: `${config.adminOrigin.origin}/?view=${id}`,
+          revision: artifact.revision,
+          sizeBytes: artifact.sizeBytes,
+          sha256: artifact.sha256,
+        });
+      } catch (error) {
+        return toolError(error, "replace_failed", "Replacement failed");
       }
     },
   );
