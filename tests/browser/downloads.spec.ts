@@ -20,11 +20,13 @@ for (const type of ["pdf", "png", "jpeg"]) {
       await guest.goto(await share(owner));
       if (type === "pdf") {
         const reader = guest.frameLocator("#preview");
-        await expect(reader.locator("output")).toHaveText(/^1 \/ [2-9]/);
+        const page = reader.getByLabel("Page", { exact: true });
+        await expect(reader.locator("output")).toHaveText(/^\/ [2-9]/);
+        await expect(page).toHaveValue("1");
         await reader.getByRole("button", { name: "Next" }).click();
-        await expect(reader.locator("output")).toHaveText(/^2 \//);
+        await expect(page).toHaveValue("2");
         await reader.getByRole("button", { name: "Previous" }).click();
-        await expect(reader.locator("output")).toHaveText(/^1 \//);
+        await expect(page).toHaveValue("1");
       } else {
         const img = guest.frameLocator("#preview").locator("img");
         await expect

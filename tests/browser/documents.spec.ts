@@ -100,18 +100,20 @@ test("pdf text can be annotated, and the highlight follows its page", async ({
 
   await guest.goto(url);
   const shared = guest.frameLocator("#preview");
-  await expect(shared.locator("output")).toHaveText("1 / 2");
-  await expect(shared.locator(".textLayer")).toContainText("Revenue grew");
-  await expect(shared.locator("mark")).toHaveCount(0);
-  await shared.getByRole("button", { name: "Next" }).click();
+  // Both pages are there to scroll through, with the highlight on the second.
+  await expect(shared.getByLabel("Page", { exact: true })).toHaveValue("1");
+  await expect(shared.locator(".textLayer").first()).toContainText(
+    "Revenue grew",
+  );
   await expect(shared.locator("mark")).toHaveText("Costs grew as well");
 
   // A narrower frame redraws the page to fit, highlight included.
   await guest.setViewportSize({ width: 360, height: 640 });
   await expect
-    .poll(async () => (await shared.locator("#sheet").boundingBox())!.width)
+    .poll(
+      async () => (await shared.locator(".sheet").first().boundingBox())!.width,
+    )
     .toBeLessThanOrEqual(360);
-  await expect(shared.locator("output")).toHaveText("2 / 2");
   await expect(shared.locator("mark")).toHaveText("Costs grew as well");
 });
 
