@@ -1,12 +1,62 @@
 import { strToU8, zipSync } from "fflate";
-function zip(files: Record<string, string>) {
+function zip(files: Record<string, string | Uint8Array>) {
   return Buffer.from(
     zipSync(
       Object.fromEntries(
-        Object.entries(files).map(([key, val]) => [key, strToU8(val)]),
+        Object.entries(files).map(([key, val]) => [
+          key,
+          typeof val === "string" ? strToU8(val) : val,
+        ]),
       ),
     ),
   );
+}
+/** A one-pixel PNG. */
+const pixel = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+/**
+ * A book of three long chapters with a picture cover, a figure, and contents
+ * in either of the two forms EPUB has.
+ */
+export function chapteredEpub(form: "nav" | "ncx" | "none") {
+  const filler = "<p>More of the same argument follows here.</p>".repeat(40);
+  const page = (body: string) =>
+    `<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>${body}</body></html>`;
+  const item = (id: string, href: string, extra = "") =>
+    `<item id="${id}" href="${href}" media-type="application/xhtml+xml" ${extra}/>`;
+  return zip({
+    mimetype: "application/epub+zip",
+    "META-INF/container.xml":
+      '<container><rootfiles><rootfile full-path="OPS/package.opf"/></rootfiles></container>',
+    "OPS/package.opf": `<package><manifest>${item("cover", "cover.xhtml")}${item("one", "text/one.xhtml")}${item("two", "text/two.xhtml")}${form === "nav" ? item("nav", "nav.xhtml", 'properties="nav"') : ""}${form === "ncx" ? '<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>' : ""}</manifest><spine><itemref idref="cover"/><itemref idref="one"/><itemref idref="two"/></spine></package>`,
+    "OPS/cover.xhtml": page(
+      '<div><svg><image xlink:href="images/cover.png"/></svg></div>',
+    ),
+    "OPS/text/one.xhtml": page(
+      `<h1>Beginnings</h1>${filler}<h2 id="later">A later turn</h2><figure><img src="../images/figure%201.png" alt='A "small" figure > here'/><figcaption>Figure 1</figcaption></figure><img src="https://example.org/remote.png"/><img src="../images/not-a-picture.png"/><figure><img src="../images/drawing.svg" alt="A drawing"/></figure><p>Where <math xmlns="http://www.w3.org/1998/Math/MathML" display="block" onclick="bad()"><semantics><msup><mi>x</mi><mn>2</mn></msup><annotation encoding="application/x-tex">x^{2}</annotation></semantics></math> grows.</p>${filler}`,
+    ),
+    "OPS/text/two.xhtml": page(
+      `<h1>Endings</h1><table><tr><td>Dimension</td><td>${"A long account of what to record. ".repeat(12)}</td></tr></table><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow>${"<mi>a</mi><mo>+</mo>".repeat(40)}</mrow></math><p>So <math xmlns="http://www.w3.org/1998/Math/MathML"><mrow>${"<mi>b</mi><mo>-</mo>".repeat(40)}</mrow></math> follows.</p>${filler}`,
+    ),
+    "OPS/images/cover.png": pixel,
+    "OPS/images/figure 1.png": pixel,
+    "OPS/images/not-a-picture.png": "<html onload='bad()'/>",
+    // Sized by its view box alone, as many books' figures are.
+    "OPS/images/drawing.svg":
+      '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100" onload="bad()"><script>bad()</script><rect width="200" height="100"/></svg>',
+    ...(form === "nav" && {
+      "OPS/nav.xhtml": page(
+        '<nav epub:type="toc"><ol><li><a href="text/one.xhtml">The <em>start</em></a><ol><li><a href="text/one.xhtml#later">Turning point</a></li></ol></li><li><a href="text/two.xhtml">The end</a></li></ol></nav>',
+      ),
+    }),
+    ...(form === "ncx" && {
+      "OPS/toc.ncx":
+        '<ncx><navMap><navPoint><navLabel><text>The start</text></navLabel><content src="text/one.xhtml"/><navPoint><navLabel><text>Turning point</text></navLabel><content src="text/one.xhtml#later"/></navPoint></navPoint><navPoint><navLabel><text>The end</text></navLabel><content src="text/two.xhtml"/></navPoint></navMap></ncx>',
+    }),
+  });
 }
 export const docx = zip({
   "word/document.xml":
