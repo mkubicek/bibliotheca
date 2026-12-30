@@ -24,6 +24,7 @@
 > - **Find your way around a book.** An EPUB was one long page without its figures; its contents now stand beside the text and its pictures are shown. [PR #23](https://github.com/mkubicek/bibliotheca/pull/23) · Upstream: not proposed
 > - **Read on an iPhone without a connection.** The library opened to an error page on a plane or in a tunnel; added to the Home Screen, it now keeps your documents and comments on the phone. [PR #24](https://github.com/mkubicek/bibliotheca/pull/24) · Upstream: not proposed
 > - **Continue where you stopped reading.** A PDF or book always opened on its first page; it now opens where you left it, on any of your devices. [PR #25](https://github.com/mkubicek/bibliotheca/pull/25) · Upstream: not proposed
+> - **Read an agent's summary beside the document.** To check what an agent concluded you had to search for the passage yourself; its summary now stands next to the text, answer first, and every point leads to what it rests on. [PR #26](https://github.com/mkubicek/bibliotheca/pull/26) · Upstream: not proposed
 > - **Markdown shows code and quotes as written.** In code, `a < b` appeared as `a &lt; b`, and a quoted passage stayed plain text behind its `>`. [PR #27](https://github.com/mkubicek/bibliotheca/pull/27) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
@@ -87,6 +88,7 @@ The video starts in the offline demo, then switches to a live server. An agent p
 - **Browse like a filesystem.** Start at **Library** (`/`). Open nested folders, follow breadcrumbs, or search across folders by title, slug or text. Publish into the current folder and move or delete selected artifacts together.
 - **Review changes.** Open **Version history** to preview or download earlier files. Restore creates a new revision and keeps the intervening versions. The storage meter includes history.
 - **Let an agent ask.** A token you allow to write can comment on the sentence it is unsure about and mark it **Needs your decision**, which you see on the library page.
+- **Start with the summary.** Work out a summary with the LLM of your choice, over MCP. The preview shows it beside the text, built on the pyramid principle: the answer first, then the points that carry it. Each point links to the passages it rests on, by page or chapter. Only you see it.
 - **Keep the conversation on the artifact.** Reply to a comment in the preview, and resolve it when it is settled. Replies are private: you and your agents see them, guests with a share link never do.
 - **Comment on a passage.** Select text in the preview and press **Comment**; ⌘ or Ctrl with Enter saves. A highlight opens its comment, and a comment scrolls to its highlight.
 - **Point at a comment.** **Copy link**, under a comment in the preview, gives a private link that opens the artifact at that comment, turning to its PDF page. It works only in your signed-in browser and grants no access. `list_comments` returns the same link.
@@ -110,13 +112,13 @@ The EPUB reader lists the book's contents beside it, marking the place being rea
 
 ### Add a viewer
 
-Viewers are trusted TypeScript modules compiled into the application. There is no runtime plugin loader. Add the extension and MIME type to `src/server/documents/formats.ts`, then register three functions in `src/server/documents/index.ts`: `validate` (is this really such a file), `preview` (the page to show) and `text` (what a reader can select on it). Uploads, the sandboxed preview, sharing, comments, search and agent access follow from those. The type checker requires a viewer for every format, and another format needs no database migration.
+Viewers are trusted TypeScript modules compiled into the application. There is no runtime plugin loader. Add the extension and MIME type to `src/server/documents/formats.ts`, then register four functions in `src/server/documents/index.ts`: `validate` (is this really such a file), `preview` (the page to show), `text` (what a reader can select on it) and `sections` (the same text by page or chapter). Uploads, the sandboxed preview, sharing, comments, search, summaries and agent access follow from those. The type checker requires a viewer for every format, and another format needs no database migration.
 
 Prefer static, escaped HTML for text readers. The host supplies the annotation bridge, permissions and sandbox. Reserve `scripted` for reviewed, bundled reader code working with inert bytes. It permits JavaScript even on single-origin deployments. Never forward executable document markup. A viewer of long documents can remember the reader’s place by answering `bibliotheca:restore`, as `src/server/annotation-bridge.ts` describes. Test rejected inputs, guest rendering and original downloads before enabling a format.
 
 ## Reading without a connection
 
-On an iPhone, open the library in Safari, choose **Share → Add to Home Screen** and open it from there once. The header says **Ready offline** when your folders, documents and comments are on the phone. Without a connection the app then opens that copy, marked **Offline**: you can browse, search titles, open documents and read their comments. Changing anything, commenting included, needs a connection.
+On an iPhone, open the library in Safari, choose **Share → Add to Home Screen** and open it from there once. The header says **Ready offline** when your folders, documents and comments are on the phone. Without a connection the app then opens that copy, marked **Offline**: you can browse, search titles, open documents and read their comments and summaries. Changing anything, commenting included, needs a connection.
 
 - The app opens the copy when the server does not answer within a few seconds, and tries again every 15 seconds. If it can open neither, it says why.
 - The copy is updated while the app is open. iOS does not let a web app do this in the background, so open it once before you leave.
@@ -281,12 +283,12 @@ Copy the Streamable HTTP configuration from **Settings → Access & account**. S
 
 Choose **Comment access** when creating a token in **Settings**. Existing tokens keep the access they had, and a token that may write can now also resolve.
 
-| Comment access                           | Sees guest comments | Comments, replies and resolves |
-| ---------------------------------------- | ------------------- | ------------------------------ |
-| **Read your comments** (default)         | no                  | no                             |
-| **Read all comments, including guests’** | yes                 | no                             |
-| **Read and answer your comments**        | no                  | yes                            |
-| **Read and answer all comments**         | yes                 | yes                            |
+| Comment access                           | Sees guest comments | Comments, replies, resolves and summarises |
+| ---------------------------------------- | ------------------- | ------------------------------------------ |
+| **Read your comments** (default)         | no                  | no                                         |
+| **Read all comments, including guests’** | yes                 | no                                         |
+| **Read and answer your comments**        | no                  | yes                                        |
+| **Read and answer all comments**         | yes                 | yes                                        |
 
 - `list_comments` returns comments, replies and the text each is anchored to, on one artifact or across the library. Pass `resolved: false` for open threads or `resolved: true` for resolved ones. A token that does not see guest comments does not see replies to them either.
 - `read_feedback(id)` returns only guest comments, for tokens that see them.
@@ -294,9 +296,22 @@ Choose **Comment access** when creating a token in **Settings**. Existing tokens
 - `resolve_comment` closes a thread, or reopens it with `resolved: false`. A thread that waits for your decision can only be closed by you.
 - Each agent comment can show the model and reasoning effort behind it. MCP does not carry either, so this is what the client reports and nothing verifies it. See [show which model commented](#show-which-model-commented).
 
-**Guests never see what an agent writes**, nor whether a thread is resolved, so an agent cannot leak something from the library into a shared page through its comments. In a library that comes from upstream v0.1.1, where guests do see agent replies, those replies become private at the first start.
+**Guests never see what an agent writes**, summaries included, nor whether a thread is resolved, so an agent cannot leak something from the library into a shared page through its comments. In a library that comes from upstream v0.1.1, where guests do see agent replies, those replies become private at the first start.
 
 Agents fetch updates on demand. Reading, replying and resolving leave your unread count unchanged.
+
+</details>
+
+<details>
+<summary>Summarise a document over MCP</summary>
+
+Bibliotheca runs no model and calls none. You write the summary with the LLM of your choice: ask in its chat for a draft, such as “Let’s summarise the report on team size in my library”, change it together, and have it saved when you agree. You can go on from a saved summary later, also with another LLM. The client needs a token that may write comments, or an OAuth sign-in with `CLOUDFLARE_ACCESS_AGENT_WRITE_COMMENTS`.
+
+- `read_document` returns the text in parts of up to 36,000 characters, divided by page, chapter or heading, so that a book fits. The first part says in which part each chapter starts, so you can also ask for a summary of some chapters only. `get` also returns the original file and suits short documents only.
+- `save_summary` takes an answer and up to seven key points, each with its own points below, three levels at most. Every point needs one to four quotes from the document. If a quote is not in the text exactly once, nothing is saved and the agent is told which one.
+- `get_summary` returns the saved summary. An artifact has one; saving replaces it.
+
+In a new version, references follow their text as comments do. One whose passage is gone is crossed out, and the summary says which version it was written for. You can delete a summary in the preview. The quotes are checked, the conclusions are not: a summary can still be wrong. On an installation with a single origin, references in HTML, Markdown, EPUB and DOCX cannot scroll to their passage.
 
 </details>
 
@@ -314,14 +329,14 @@ Send the bytes within an hour by `PUT` to the returned same-origin URL. Include 
 
 #### Show which model commented
 
-`add_comment` and `reply_to_comment` take optional `model` and `effort`. Agents are asked to fill them in, but they may not know their effort. In Claude Code, a [`PreToolUse` hook](https://code.claude.com/docs/en/hooks) can fill both from Claude Code itself. Add it to your `settings.json` (needs `jq`; the model is passed to hooks from Claude Code 2.1.345):
+`add_comment`, `reply_to_comment` and `save_summary` take optional `model` and `effort`. Agents are asked to fill them in, but they may not know their effort. In Claude Code, a [`PreToolUse` hook](https://code.claude.com/docs/en/hooks) can fill both from Claude Code itself. Add it to your `settings.json` (needs `jq`; the model is passed to hooks from Claude Code 2.1.345):
 
 ```json
 {
   "hooks": {
     "PreToolUse": [
       {
-        "matcher": "mcp__.*__(add_comment|reply_to_comment)",
+        "matcher": "mcp__.*__(add_comment|reply_to_comment|save_summary)",
         "hooks": [
           {
             "type": "command",

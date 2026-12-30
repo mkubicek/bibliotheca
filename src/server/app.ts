@@ -12,6 +12,8 @@ import { AgentSessions } from "./agent-permissions.js";
 import { SharingService } from "./sharing.js";
 import { ThreadedComments } from "./threads.js";
 import { ReadingPlaces } from "./reading-places.js";
+import { readSections } from "./passages.js";
+import { Summaries } from "./summaries.js";
 import { adminCsp, commonHeaders, errorHandler } from "./http.js";
 import { createAdminApi } from "./admin-routes.js";
 import { createContentApp } from "./content-routes.js";
@@ -24,8 +26,13 @@ export async function createApplication(config: AppConfig) {
   const database = openDatabase(config.dataDirectory);
   const artifacts = new ArtifactRepository(database, config);
   await artifacts.initialize();
-  artifacts.onRevision = (current, contents, previous) =>
-    followRevision(database, artifacts, current, contents, previous);
+  const summaries = new Summaries(database);
+  artifacts.onRevision = async (current, contents, previous) => {
+    await followRevision(database, artifacts, current, contents, previous);
+    await summaries.relabel(current.artifact, () =>
+      readSections(current.artifact, async () => contents),
+    );
+  };
   const sessions = new AgentSessions(database, config);
   const sharing = new SharingService(database, config, artifacts);
   const comments = new ThreadedComments(database, artifacts);
@@ -68,11 +75,26 @@ export async function createApplication(config: AppConfig) {
   });
   admin.use(
     "/api",
-    createAdminApi({ config, artifacts, sessions, sharing, comments, places }),
+    createAdminApi({
+      config,
+      artifacts,
+      sessions,
+      sharing,
+      comments,
+      places,
+      summaries,
+    }),
   );
   admin.use(
     "/mcp",
-    createMcpRouter({ config, artifacts, uploads, sessions, comments }),
+    createMcpRouter({
+      config,
+      artifacts,
+      uploads,
+      sessions,
+      comments,
+      summaries,
+    }),
   );
 
   const clientDirectory = path.resolve("dist/client");
@@ -120,8 +142,15 @@ export async function createApplication(config: AppConfig) {
     sharing,
     comments,
     places,
+    summaries,
   });
-  const agents = createAgentSignIn({ config, database, artifacts, comments });
+  const agents = createAgentSignIn({
+    config,
+    database,
+    artifacts,
+    comments,
+    summaries,
+  });
 
   const adminHost = originHost(config.adminOrigin);
   const contentHost = originHost(config.contentOrigin);
@@ -177,6 +206,7 @@ export async function createApplication(config: AppConfig) {
     sharing,
     comments,
     places,
+    summaries,
     uploads,
     setServer(value: Server) {
       server = value;

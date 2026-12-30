@@ -22,6 +22,7 @@ import { artifactPage } from "./artifact-page.js";
 import { registerOfflineFrame } from "./offline-frame.js";
 import { registerThreadRoutes } from "./thread-routes.js";
 import { registerReadingRoutes, type ReadingPlaces } from "./reading-places.js";
+import { registerSummaryRoutes, type Summaries } from "./summaries.js";
 import type { ThreadedComments } from "./threads.js";
 
 const sessionSchema = z.union([
@@ -109,12 +110,14 @@ export interface ContentRouterDependencies {
   sharing: SharingService;
   comments: ThreadedComments;
   places: ReadingPlaces;
+  summaries: Summaries;
 }
 
 export function createContentApp(
   dependencies: ContentRouterDependencies,
 ): express.Application {
-  const { config, artifacts, sharing, comments, places } = dependencies;
+  const { config, artifacts, sharing, comments, places, summaries } =
+    dependencies;
   const app = express();
   const commentIpLimiter = new FixedWindowRateLimiter(10, 60 * 1000);
   const commentSessionLimiter = new FixedWindowRateLimiter(6, 60 * 1000);
@@ -202,6 +205,7 @@ export function createContentApp(
         artifact: serializeArtifact(result.artifact),
         comments: comments.threads(result.artifact.id),
         reading: places.get(result.artifact.id),
+        summary: summaries.get(result.artifact),
         canComment: false,
         // For the private link to a comment, which opens in the library.
         libraryUrl: config.adminOrigin.origin,
@@ -247,6 +251,10 @@ export function createContentApp(
       reading:
         authorization.kind === "owner"
           ? places.get(authorization.artifact.id)
+          : undefined,
+      summary:
+        authorization.kind === "owner"
+          ? summaries.get(authorization.artifact)
           : undefined,
       canComment:
         authorization.kind === "share" && authorization.commentsEnabled,
@@ -423,6 +431,13 @@ export function createContentApp(
     app,
     sharing,
     places,
+    requireOrigin(contentOrigins),
+    json,
+  );
+  registerSummaryRoutes(
+    app,
+    sharing,
+    summaries,
     requireOrigin(contentOrigins),
     json,
   );

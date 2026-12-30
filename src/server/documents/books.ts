@@ -1,5 +1,5 @@
 import { posix } from "node:path";
-import type { Viewer } from "./index.js";
+import type { Section, Viewer } from "./index.js";
 import { archive, escapeText, parse, unescapeText } from "./archive.js";
 import { darkMedia } from "../markdown.js";
 type Book = Awaited<ReturnType<typeof archive>>;
@@ -41,6 +41,8 @@ interface Entry {
   path: string;
   fragment: string;
 }
+/** How much of the book is wanted: its text, also its contents, or a page. */
+type Extent = "text" | "contents" | "page";
 interface Rendered {
   content: string;
   contents?: { title: string; depth: number; anchor: string }[];
@@ -294,7 +296,7 @@ async function inline(
   return pieces.join("");
 }
 
-async function epub(book: Book, full: boolean): Promise<Rendered> {
+async function epub(book: Book, extent: Extent): Promise<Rendered> {
   if ((await book.read("mimetype")).trim() !== "application/epub+zip")
     throw Error("Not an EPUB");
   let opf = "";
@@ -322,7 +324,7 @@ async function epub(book: Book, full: boolean): Promise<Rendered> {
     [nav, navigation],
     [toc, ncx],
   ] as const) {
-    if (!full || !href || entries.length) continue;
+    if (extent === "text" || !href || entries.length) continue;
     try {
       const { path } = resolve(opf, href);
       entries = read(await book.read(path), path).slice(0, 2000);
@@ -352,9 +354,10 @@ async function epub(book: Book, full: boolean): Promise<Rendered> {
       },
       pictures,
     );
-    content = full
-      ? await inline(book, content, path, pictures)
-      : content.replace(/\0\d+\0/g, "");
+    content =
+      extent === "page"
+        ? await inline(book, content, path, pictures)
+        : content.replace(/\0\d+\0/g, "");
     partOf.set(path, parts.length);
     // A part with nothing to show would open the book on a blank page.
     if (!unescapeText(content).trim() && !content.includes("<img ")) continue;
@@ -516,14 +519,47 @@ function sidebar(contents: NonNullable<Rendered["contents"]>) {
   return `<nav id="contents" aria-label="Contents"><a class="close" href="#_">Close</a><ol>${items.join("")}</ol></nav><a class="open" href="#contents">Contents</a>`;
 }
 
+/** The text between one place the contents name and the next. */
+function divide({ content, contents = [] }: Rendered): Section[] {
+  // Where several entries lead to one place, the last is the most specific.
+  const starts = new Map([[0, { title: "", depth: 1 }]]);
+  // A single entry names the whole book, so the preview does not list it either.
+  for (const { title, depth, anchor } of contents.length > 1 ? contents : []) {
+    const at = content.lastIndexOf("<", content.indexOf(`id="${anchor}"`));
+    const above = at ? starts.get(at)?.depth : undefined;
+    starts.set(at, { title, depth: Math.min(depth, above ?? depth) });
+  }
+  const places = [...starts].sort(([a], [b]) => a - b);
+  return places
+    .map(([start, { title, depth }], index) => ({
+      title: title.replace(/\s+/g, " ").trim(),
+      depth,
+      text: lines(content.slice(start, places[index + 1]?.[0])),
+    }))
+    .filter(({ text }) => text);
+}
+/** Text for an agent to read, with each paragraph on a line of its own. */
+const lines = (html: string) =>
+  unescapeText(
+    html
+      .replace(/\s+/g, " ")
+      .replace(/<\/t[dh]>/g, " ")
+      .replace(
+        /<\/(p|h[1-6]|li|div|tr|blockquote|pre|figcaption|dt|dd)>|<br>|<hr>/g,
+        "\n",
+      ),
+  )
+    .replace(/ *\n\s*/g, "\n")
+    .trim();
+
 function reader(
-  render: (book: Book, full: boolean) => Promise<Rendered>,
+  render: (book: Book, extent: Extent) => Promise<Rendered>,
 ): Viewer {
   // Pictures and contents are only for the page shown; neither adds text.
-  async function body(bytes: Buffer, full = false) {
+  async function body(bytes: Buffer, extent: Extent = "text") {
     const book = await archive(bytes);
     try {
-      const rendered = await render(book, full);
+      const rendered = await render(book, extent);
       if (!unescapeText(rendered.content).trim())
         throw Error("No readable text");
       return rendered;
@@ -541,7 +577,7 @@ function reader(
       }
     },
     async preview(bytes, theme) {
-      const { content, contents = [] } = await body(bytes, true);
+      const { content, contents = [] } = await body(bytes, "page");
       const nav = sidebar(contents);
       return (
         '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style>html{color-scheme:light;background:#fff;color:#171717}' +
@@ -565,6 +601,9 @@ function reader(
     },
     async text(bytes) {
       return unescapeText((await body(bytes)).content);
+    },
+    async sections(bytes) {
+      return divide(await body(bytes, "contents"));
     },
   };
 }

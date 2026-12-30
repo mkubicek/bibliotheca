@@ -7,7 +7,7 @@ globals.Path2D ??= class {};
 const PAGE_LIMIT = 2000;
 
 /** The build bundles this file with pdf.js, which is not installed at run time. */
-export async function pdfText(bytes: Uint8Array): Promise<string> {
+export async function pdfPages(bytes: Uint8Array): Promise<string[]> {
   // @ts-expect-error pdf.js ships no types for its worker entry.
   globals.pdfjsWorker = await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
   const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -36,7 +36,7 @@ export async function pdfText(bytes: Uint8Array): Promise<string> {
       );
       page.cleanup();
     }
-    return pages.join("\n");
+    return pages;
   } finally {
     await task.destroy();
   }

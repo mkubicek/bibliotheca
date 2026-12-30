@@ -14,8 +14,11 @@ import type { ExecutorUploadService } from "./uploads.js";
 
 import type { ThreadedComments } from "./threads.js";
 import { registerCommentTools } from "./comment-tools.js";
+import type { Summaries } from "./summaries.js";
+import { registerSummaryTools } from "./summary-tools.js";
 export interface McpDependencies {
   comments: ThreadedComments;
+  summaries: Summaries;
   feedback?: boolean;
   commenter?: string;
   config: AppConfig;
@@ -181,6 +184,7 @@ function createServer(dependencies: McpDependencies): McpServer {
     },
   );
   registerCommentTools(server, dependencies);
+  registerSummaryTools(server, dependencies);
   if (dependencies.feedback)
     server.registerTool(
       "read_feedback",
@@ -230,7 +234,7 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Get artifact",
       description:
-        "Get private artifact metadata and file contents by artifact ID. Defaults to the latest revision; specify revision to retrieve an earlier version.",
+        "Get private artifact metadata and file contents by artifact ID. Defaults to the latest revision; specify revision to retrieve an earlier version. To read a long document, use read_document instead.",
       inputSchema: {
         id: z.string().uuid(),
         revision: z.number().int().positive().optional(),

@@ -82,6 +82,7 @@ interface Artifact {
   updatedAt: string;
   shared: boolean;
   commentsEnabled: boolean;
+  summarized?: boolean;
 }
 interface FolderRecord {
   path: string;
@@ -1708,10 +1709,10 @@ export default function App({
   }, [detailArtifact, detailMode, refreshDetails]);
 
   const openPreview = useCallback(
-    async (artifact: Artifact) => {
+    async (artifact: Artifact, showSummary = false) => {
       try {
         if (offline) {
-          setPreviewUrl(await offline.preview(artifact.id));
+          setPreviewUrl(await offline.preview(artifact.id, showSummary));
           setPreviewArtifact(artifact);
           return;
         }
@@ -1723,16 +1724,20 @@ export default function App({
         )) as { url: string };
         const url = new URL(window.location.href);
         // A link to one comment only means something for its own artifact.
-        if (url.searchParams.get("view") !== artifact.id)
+        if (url.searchParams.get("view") !== artifact.id) {
           url.searchParams.delete("comment");
+          url.searchParams.delete("summary");
+        }
         url.searchParams.set("view", artifact.id);
+        if (showSummary) url.searchParams.set("summary", "1");
         window.history.replaceState(null, "", url);
         const comment = url.searchParams.get("comment");
+        const summary = url.searchParams.get("summary") === "1";
         setPreviewArtifact(artifact);
         setPreviewUrl(
-          comment
-            ? `${grant.url}&comment=${encodeURIComponent(comment)}`
-            : grant.url,
+          grant.url +
+            (comment ? `&comment=${encodeURIComponent(comment)}` : "") +
+            (summary ? "&summary=1" : ""),
         );
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "Preview failed");
@@ -2218,6 +2223,16 @@ export default function App({
                         <code className="text-xs text-muted-foreground">
                           {artifact.slug}
                         </code>
+                        {artifact.summarized && (
+                          <button
+                            type="button"
+                            className="ml-2 rounded border px-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                            aria-label={`Summary of ${artifact.title}`}
+                            onClick={() => void openPreview(artifact, true)}
+                          >
+                            Summary
+                          </button>
+                        )}
                       </td>
                       <td>
                         <Badge variant="outline">{artifact.fileType}</Badge>
@@ -2477,6 +2492,7 @@ export default function App({
             const url = new URL(window.location.href);
             url.searchParams.delete("view");
             url.searchParams.delete("comment");
+            url.searchParams.delete("summary");
             if (!offline) window.history.replaceState(null, "", url);
             setPreviewArtifact(null);
             setPreviewUrl(null);

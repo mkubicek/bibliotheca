@@ -262,8 +262,13 @@ export class ThreadedComments extends CommentRepository {
 }
 
 /** One short line, whatever the agent sent. */
-function label(value: string | undefined): string | null {
+export function label(value: string | undefined): string | null {
   return value?.replace(/\s+/g, " ").trim().slice(0, 60) || null;
+}
+
+/** How an agent is shown: its name, and the model it said it ran as. */
+export function agentName(name: unknown, model: unknown, effort: unknown) {
+  return [name ?? "Agent", model, effort].filter(Boolean).join(" · ");
 }
 
 function entry(row: EntryRow, artifactVersion: string): ThreadComment {
@@ -275,9 +280,7 @@ function entry(row: EntryRow, artifactVersion: string): ThreadComment {
     displayName:
       row.author === "owner"
         ? "Owner"
-        : [row.agent_name ?? "Agent", row.agent_model, row.agent_effort]
-            .filter(Boolean)
-            .join(" · "),
+        : agentName(row.agent_name, row.agent_model, row.agent_effort),
     ...(row.agent_model && { model: row.agent_model }),
     ...(row.agent_effort && { effort: row.agent_effort }),
     body: row.body,

@@ -105,9 +105,9 @@ export const annotationBridge = `<script>(() => {
     root().normalize();
   }
 
-  function textNodes() {
+  function textNodes(part) {
     const result = [];
-    const walker = document.createTreeWalker(root(), NodeFilter.SHOW_TEXT, {
+    const walker = document.createTreeWalker(part, NodeFilter.SHOW_TEXT, {
       acceptNode: (node) => !node.parentElement || node.parentElement.closest("script,style,noscript")
         ? NodeFilter.FILTER_REJECT
         : NodeFilter.FILTER_ACCEPT,
@@ -145,16 +145,16 @@ export const annotationBridge = `<script>(() => {
     return found < 0 ? null : [origin[found], origin[found + quote.length - 1] + 1];
   }
 
-  function highlight(annotation) {
+  function highlight(annotation, part = root()) {
     let text = "";
     const positions = [];
-    for (const node of textNodes()) {
+    for (const node of textNodes(part)) {
       const start = text.length;
       text += node.data;
       positions.push({ node, start, end: text.length });
     }
     const range = locate(text, annotation, root().hasAttribute("data-annotation-paged"));
-    if (!range) return;
+    if (!range) return false;
     const [start, end] = range;
     for (let index = positions.length - 1; index >= 0; index -= 1) {
       const item = positions[index];
@@ -169,14 +169,19 @@ export const annotationBridge = `<script>(() => {
       node.replaceWith(mark);
       mark.append(node);
     }
+    return true;
   }
 
   function apply() {
     clear();
-    for (const annotation of annotations) highlight(annotation);
+    // The pages drawn need not follow each other, and then what surrounds a
+    // passage matches on its own page only.
+    const pages = root().hasAttribute("data-annotation-paged") ? [...root().children] : [];
+    for (const annotation of annotations) highlight(annotation) || pages.some((page) => highlight(annotation, page));
     if (!focus) return;
     const marks = document.querySelectorAll('mark[data-artifact-annotation="' + CSS.escape(focus) + '"]');
     if (marks.length) {
+      for (let part = marks[0]; (part = part.parentElement.closest("details")); ) part.open = true;
       marks[0].scrollIntoView({ block: "center" });
       // A short ring shows which of the highlights was asked for.
       for (const mark of marks) mark.animate?.([{ boxShadow: "0 0 0 5px #d97706" }, { boxShadow: "0 0 0 0 transparent" }], 900);

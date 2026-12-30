@@ -87,6 +87,7 @@ describe("MCP Streamable HTTP", () => {
         "create_folder",
         "get",
         "get_metadata",
+        "get_summary",
         "get_upload_status",
         "list",
         "list_comments",
@@ -96,6 +97,7 @@ describe("MCP Streamable HTTP", () => {
         "prepare_replace",
         "prepare_upload",
         "publish",
+        "read_document",
         "rename",
         "replace",
       ]);

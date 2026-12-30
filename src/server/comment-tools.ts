@@ -18,15 +18,40 @@ interface Dependencies {
   commenter?: string;
 }
 
-function reply(value: unknown) {
+export function reply(value: unknown) {
   return {
     content: [{ type: "text" as const, text: JSON.stringify(value) }],
   };
 }
 
-function refuse(code: string, message: string) {
-  return { isError: true, ...reply({ error: { code, message } }) };
+export function refuse(code: string, message: string, detail = {}) {
+  return { isError: true, ...reply({ error: { code, message, ...detail } }) };
 }
+
+export async function guarded<T>(work: () => Promise<T>) {
+  try {
+    return await work();
+  } catch (error) {
+    const { code, message } = error as { code?: string; message?: string };
+    return refuse(code ?? "failed", message ?? "That failed");
+  }
+}
+
+// MCP does not say which model is calling, so the agent is asked.
+export const model = z
+  .string()
+  .max(60)
+  .optional()
+  .describe(
+    "The model you are running as, for example its ID from your instructions. Always send it if you know it; never guess.",
+  );
+export const effort = z
+  .string()
+  .max(20)
+  .optional()
+  .describe(
+    "Your reasoning effort, such as low, medium or high. Send it only if you were told.",
+  );
 
 /** MCP tools through which an agent takes part in an artifact's comments. */
 export function registerCommentTools(
@@ -105,14 +130,6 @@ export function registerCommentTools(
       ...saved,
       url: `${config.adminOrigin.origin}/?view=${artifactId}&comment=${commentId}`,
     });
-  async function guarded<T>(work: () => Promise<T>) {
-    try {
-      return await work();
-    } catch (error) {
-      const { code, message } = error as { code?: string; message?: string };
-      return refuse(code ?? "comment_failed", message ?? "Comment failed");
-    }
-  }
   /** The comment that began a thread, unless this caller may not see it. */
   const thread = (artifactId: string, threadId: string) => {
     const root = artifacts.getArtifact(artifactId)
@@ -125,22 +142,6 @@ export function registerCommentTools(
     .boolean()
     .optional()
     .describe("The owner has to decide before you can go on");
-
-  // MCP does not say which model is calling, so the agent is asked.
-  const model = z
-    .string()
-    .max(60)
-    .optional()
-    .describe(
-      "The model you are running as, for example its ID from your instructions. Always send it if you know it; never guess.",
-    );
-  const effort = z
-    .string()
-    .max(20)
-    .optional()
-    .describe(
-      "Your reasoning effort, such as low, medium or high. Send it only if you were told.",
-    );
 
   server.registerTool(
     "add_comment",
