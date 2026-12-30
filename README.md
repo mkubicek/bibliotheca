@@ -20,6 +20,7 @@
 > - **Share links that end on their own.** A link sent once stayed open until you remembered to revoke it; new links now last 14 days unless you choose otherwise. [PR #14](https://github.com/mkubicek/bibliotheca/pull/14) · Upstream: not proposed
 > - **Publish from a hosted chat.** Claude on the web had no way to get a file into the library; HTML and Markdown now go in as text, and `replace` publishes a revision. [PR #15](https://github.com/mkubicek/bibliotheca/pull/15) · Upstream: not proposed
 > - **Upload any file from a hosted chat.** A PDF made by Claude on the web could not reach the library; a secret made for one upload now lets its sandbox send the file. [PR #16](https://github.com/mkubicek/bibliotheca/pull/16) · Upstream: not proposed
+> - **Open artifacts without a waiting screen.** "Checking access…" flashed before every artifact, and a share link loaded the page twice. [PR #20](https://github.com/mkubicek/bibliotheca/pull/20) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable

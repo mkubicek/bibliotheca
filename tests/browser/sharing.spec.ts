@@ -55,6 +55,34 @@ test("opening the share dialog focuses no field, so no picker opens by itself", 
   await expect(dialog).toBeFocused();
 });
 
+test("a share link opens in one page load, with nothing in between", async ({
+  owner,
+  guest,
+}) => {
+  await publish(owner);
+  const url = await share(owner);
+  let pages = 0;
+  guest.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === guest.mainFrame())
+      pages++;
+  });
+  // Text that shows even for a moment is noted before the script can replace it.
+  await guest.addInitScript(() => {
+    new MutationObserver(() => {
+      const status = document.querySelector("#status");
+      if (status?.textContent) document.title = "interim screen shown";
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await guest.goto(url);
+  await expect(
+    guest
+      .frameLocator("#preview")
+      .getByRole("heading", { name: "First draft" }),
+  ).toBeVisible();
+  await expect(guest).toHaveTitle("Field notes · Bibliotheca");
+  expect(pages).toBe(1);
+});
+
 test("revocation closes active sessions and invalidates the old link even after re-sharing", async ({
   owner,
   guest,

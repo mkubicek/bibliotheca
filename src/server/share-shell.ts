@@ -17,6 +17,8 @@ export function renderShareShell(sample?: { logo: string; data: unknown }) {
     :root{color-scheme:light;font-family:"Avenir Next","Segoe UI",sans-serif;background:#fff;color:#15171a}
     *{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden}button,a{font:inherit}.hidden{display:none!important}
     .status{display:grid;min-height:100%;place-items:center;padding:24px;background:#f4f4f1;color:#61656b;font-size:.92rem}
+    /* Opening usually takes a moment only, so nothing is drawn unless it drags. */
+    .status:empty::after{content:"";width:22px;height:22px;border:2px solid;border-right-color:transparent;border-radius:50%;animation:turn .8s linear infinite,late 0s 1s backwards}@keyframes turn{to{transform:rotate(1turn)}}@keyframes late{from{visibility:hidden}}
     .action[aria-disabled=true],.comment-form :disabled{opacity:.5;cursor:not-allowed}
     #artifact{height:100%}.topbar{height:48px;display:flex;align-items:center;gap:16px;padding:0 10px 0 16px;border-bottom:1px solid #d4d4d4;background:#f5f5f5;color:#171717}.admin-embedded .topbar{padding-right:54px}
     .identity{display:flex;min-width:0;align-items:center;gap:10px}.identity h1{overflow:hidden;margin:0;font-size:.88rem;font-weight:650;letter-spacing:-.01em;text-overflow:ellipsis;white-space:nowrap}.type{flex:none;border:1px solid #c7c7c7;border-radius:4px;padding:2px 5px;background:#fff;color:#525252;font:600 .6rem/1.2 ui-monospace,SFMono-Regular,monospace;letter-spacing:.08em;text-transform:uppercase}.meta{display:none;color:#737373;font-size:.72rem;white-space:nowrap}
@@ -33,7 +35,7 @@ export function renderShareShell(sample?: { logo: string; data: unknown }) {
   </style>
 </head>
 <body>
-  <section id="status" class="status">Checking access…</section>
+  <section id="status" class="status"></section>
   <div id="artifact" class="hidden">
     <header class="topbar">
       <div class="identity"><img src="${sample?.logo ?? "/bibliotheca.svg"}" alt="Bibliotheca" width="24" height="24"><h1 id="title"></h1><span id="type" class="type"></span><span id="meta" class="meta"></span></div>
@@ -150,9 +152,8 @@ export const shareShellScript = `(() => {
       body: JSON.stringify(body),
     });
     if (!response.ok) throw new Error("invalid");
-    if (previewGrant) return response.json();
-    location.reload();
-    return null;
+    // A share link only needs the cookie this set; the page reads the rest itself.
+    return previewGrant ? response.json() : null;
   }
 
   function renderComments(items) {
@@ -336,7 +337,6 @@ export const shareShellScript = `(() => {
         renderArtifact(previewData);
         return;
       }
-      if (shareToken) return;
     } catch {
       showUnavailable();
       return;
