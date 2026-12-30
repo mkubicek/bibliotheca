@@ -56,3 +56,25 @@ it("never lets HTML through, wherever it stands", () => {
     expect(shown).not.toMatch(/<(?:img|a|script)\b/);
   }
 });
+it("keeps links that open an artifact of the library given, and no others", () => {
+  const library = "https://library.example";
+  const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const link = (href: string) =>
+    /<p>([\s\S]*)<\/p>/.exec(
+      renderMarkdown(`[*Here*](<${href}>)`, undefined, library),
+    )![1];
+  expect(link(`${library}/?view=${id}&quote=It+"rose"`)).toBe(
+    `<a href="${library}/?view=${id}&amp;quote=It+%22rose%22"><em>Here</em></a>`,
+  );
+  for (const other of [
+    `https://library.example.org/?view=${id}`,
+    `https://library.example@elsewhere.example/?view=${id}`,
+    `${library}/api/artifacts?view=${id}`,
+    `${library}/?view=everything`,
+    `${library}/`,
+    `/?view=${id}`,
+    "javascript:alert(1)",
+  ])
+    expect(link(other)).toBe("<span><em>Here</em></span>");
+  expect(renderMarkdown(`[Here](${library}/?view=${id})`)).not.toContain("<a");
+});

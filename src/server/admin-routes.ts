@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { artifactPage } from "./artifact-page.js";
+import { linkedLibrary } from "./library-links.js";
 import { offlineFrameUrl } from "./offline-frame.js";
 import { isDocument } from "./documents/formats.js";
 import { renderMarkdown } from "./markdown.js";
@@ -406,7 +407,12 @@ export function createAdminApi(
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
     const contents = await artifacts.readArtifactFile(artifact);
     const html =
-      (await artifactPage(artifact, contents, request.query.theme)) ??
+      (await artifactPage(
+        artifact,
+        contents,
+        request.query.theme,
+        linkedLibrary(config),
+      )) ??
       `<!doctype html><img alt="" style="max-width:100%" src="data:${artifact.mediaType};base64,${contents.toString("base64")}">`;
     const hash = createHash("sha256").update(html).digest("hex");
     response.json(request.query.have === hash ? { hash } : { hash, html });

@@ -15,6 +15,7 @@ import type { ExecutorUploadService } from "./uploads.js";
 import type { ThreadedComments } from "./threads.js";
 import { registerCommentTools } from "./comment-tools.js";
 import type { Summaries } from "./summaries.js";
+import { registerLinkTools } from "./link-tools.js";
 import { registerSummaryTools } from "./summary-tools.js";
 export interface McpDependencies {
   comments: ThreadedComments;
@@ -185,6 +186,7 @@ function createServer(dependencies: McpDependencies): McpServer {
   );
   registerCommentTools(server, dependencies);
   registerSummaryTools(server, dependencies);
+  registerLinkTools(server, dependencies);
   if (dependencies.feedback)
     server.registerTool(
       "read_feedback",

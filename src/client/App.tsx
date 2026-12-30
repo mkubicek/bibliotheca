@@ -9,7 +9,13 @@ import { UploadFields } from "@/components/UploadFields";
 import { fileDefaults, type Draft } from "@/lib/uploads";
 import { LoginForm } from "@/components/LoginForm";
 import { SavedPreview } from "@/components/SavedPreview";
-import type { Api, OfflineLibrary, Reading } from "@/lib/offline";
+import {
+  goals,
+  type Api,
+  type Goal,
+  type OfflineLibrary,
+  type Reading,
+} from "@/lib/offline";
 import {
   useCallback,
   useEffect,
@@ -22,6 +28,7 @@ import {
 } from "react";
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   ArrowUpDown,
   Copy,
@@ -490,63 +497,116 @@ function RenameDialog({
   );
 }
 
+/** A document that is open, and what its address says beyond which one it is. */
+interface Preview {
+  key: number;
+  artifact: Artifact;
+  url: string;
+  goal: Goal;
+}
+
+/**
+ * Shows the last of the previews. Those it was reached from by a link stay as
+ * they are underneath, so that going back leads to the very spot.
+ */
 function PreviewDialog({
   offline,
   frameUrl,
   onReading,
-  artifact,
-  url,
-  onOpenChange,
+  previews,
+  problem,
+  onLink,
+  onBack,
+  onClose,
 }: {
-  artifact: Artifact | null;
+  previews: Preview[];
+  problem: string;
   offline: boolean;
   frameUrl?: string;
-  onReading: (reading: unknown) => void;
-  url: string | null;
-  onOpenChange: (value: boolean) => void;
+  onReading: (id: string, reading: unknown) => void;
+  onLink: (search: unknown, from: number) => unknown;
+  onBack: () => void;
+  onClose: () => void;
 }) {
-  const content = useRef<HTMLDivElement>(null);
-  const page = frameUrl ?? (offline ? null : url);
+  const top = previews.at(-1);
+  const frames = useRef<HTMLDivElement>(null);
+  const from = top?.key ?? 0;
+  const origin =
+    frameUrl || (top && !offline)
+      ? new URL(frameUrl ?? top!.url).origin
+      : "null";
   useEffect(() => {
-    if (!page) return;
-    const { origin } = new URL(page);
     const listen = (event: MessageEvent) => {
-      const frame = content.current?.querySelector("iframe");
-      if (event.source !== frame?.contentWindow || event.origin !== origin)
-        return;
+      const sender = [...(frames.current?.children ?? [])].findIndex(
+        (each) => each.querySelector("iframe")?.contentWindow === event.source,
+      );
+      if (sender < 0 || event.origin !== origin) return;
+      const { key, artifact } = previews[sender];
+      if (event.data?.type === "bibliotheca:link")
+        onLink(event.data.search, key);
       if (event.data?.type === "bibliotheca:reading")
-        onReading(event.data.reading);
+        onReading(artifact.id, event.data.reading);
     };
     window.addEventListener("message", listen);
     return () => window.removeEventListener("message", listen);
-  }, [page, onReading]);
+  }, [onLink, onReading, origin, previews]);
   return (
-    <Dialog open={Boolean(artifact && url)} onOpenChange={onOpenChange}>
-      <DialogContent
-        ref={content}
-        className="h-dvh w-screen max-w-none gap-0 rounded-none border-0 p-0 shadow-none [&>button]:right-3 [&>button]:top-2 [&>button]:z-10 [&>button]:grid [&>button]:h-8 [&>button]:w-8 [&>button]:place-items-center [&>button]:bg-neutral-200 [&>button]:text-neutral-800 [&>button]:opacity-100 [&>button]:hover:bg-neutral-300"
-      >
-        <DialogTitle className="sr-only">Preview {artifact?.title}</DialogTitle>
+    <Dialog open={Boolean(top)} onOpenChange={(value) => !value && onClose()}>
+      <DialogContent className="h-dvh w-screen max-w-none gap-0 rounded-none border-0 p-0 shadow-none [&>button]:top-2 [&>button]:z-10 [&>button]:grid [&>button]:h-8 [&>button]:w-8 [&>button]:place-items-center [&>button]:bg-neutral-200 [&>button]:text-neutral-800 [&>button]:opacity-100 [&>button]:hover:bg-neutral-300 [&>button:last-of-type]:right-3">
+        <DialogTitle className="sr-only">
+          Preview {top?.artifact.title}
+        </DialogTitle>
         <DialogDescription className="sr-only">
           Content runs on the isolated content origin. HTML scripts receive no
           admin credentials or share token.
         </DialogDescription>
-        {url && frameUrl && (
-          <SavedPreview
-            title={`Preview ${artifact?.title}`}
-            frameUrl={frameUrl}
-            html={url}
-          />
+        <div ref={frames} className="relative h-full w-full">
+          {previews.map(({ key, artifact, url }) => (
+            <div
+              key={key}
+              inert={key !== from}
+              className={`absolute inset-0 ${key === from ? "" : "invisible"}`}
+            >
+              {frameUrl ? (
+                <SavedPreview
+                  title={`Preview ${artifact.title}`}
+                  frameUrl={frameUrl}
+                  html={url}
+                />
+              ) : (
+                <iframe
+                  title={`Preview ${artifact.title}`}
+                  className="h-full w-full border-0 bg-white"
+                  src={
+                    offline
+                      ? undefined
+                      : `${url}&admin=1&theme=${currentTheme()}`
+                  }
+                  srcDoc={offline ? url : undefined}
+                  sandbox={offline ? "allow-scripts" : undefined}
+                  allow="clipboard-write"
+                />
+              )}
+            </div>
+          ))}
+        </div>
+        {previews.length > 1 && (
+          <button
+            type="button"
+            aria-label={`Back to ${previews.at(-2)!.artifact.title}`}
+            className="absolute left-3 rounded-sm"
+            onClick={onBack}
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
         )}
-        {url && !frameUrl && (
-          <iframe
-            title={`Preview ${artifact?.title}`}
-            className="h-full w-full border-0 bg-white"
-            src={offline ? undefined : `${url}&admin=1&theme=${currentTheme()}`}
-            srcDoc={offline ? url : undefined}
-            sandbox={offline ? "allow-scripts" : undefined}
-            allow="clipboard-write"
-          />
+        {problem && (
+          <p
+            role="alert"
+            className="absolute inset-x-3 bottom-3 z-10 mx-auto max-w-lg rounded-lg bg-destructive px-4 py-3 text-sm text-destructive-foreground"
+          >
+            {problem}
+          </p>
         )}
       </DialogContent>
     </Dialog>
@@ -1476,7 +1536,6 @@ interface Device {
   status: string;
   problem: string;
   refreshed: (api: Api) => Promise<void>;
-  /** In case the server does not hear of it. */
   keepReading?: (id: string, reading: Reading) => void;
   /** Shows the saved copy, if the connection is gone and there is one. */
   start: (session: Promise<string>) => Promise<string | undefined>;
@@ -1551,8 +1610,8 @@ export default function App({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [replaceArtifact, setReplaceArtifact] = useState<Artifact | null>(null);
   const [renameArtifact, setRenameArtifact] = useState<Artifact | null>(null);
-  const [previewArtifact, setPreviewArtifact] = useState<Artifact | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Preview[]>([]);
+  const previewKey = useRef(0);
   const [detailArtifact, setDetailArtifact] = useState<Artifact | null>(null);
   const [details, setDetails] = useState<ArtifactDetails | null>(null);
   const [detailMode, setDetailMode] = useState<"share" | "comments" | null>(
@@ -1708,56 +1767,85 @@ export default function App({
       void refreshDetails().catch((e) => setNotice(e.message));
   }, [detailArtifact, detailMode, refreshDetails]);
 
+  /** Opens a document, over the one a link in it was pressed in if there is one. */
   const openPreview = useCallback(
-    async (artifact: Artifact, showSummary = false) => {
+    async (artifact: Artifact, goal: Goal = {}, from = 0) => {
       try {
-        if (offline) {
-          setPreviewUrl(await offline.preview(artifact.id, showSummary));
-          setPreviewArtifact(artifact);
-          return;
-        }
-        const grant = (await api(
-          `/api/artifacts/${artifact.id}/preview-grant`,
-          {
-            method: "POST",
-          },
-        )) as { url: string };
-        const url = new URL(window.location.href);
-        // A link to one comment only means something for its own artifact.
-        if (url.searchParams.get("view") !== artifact.id) {
-          url.searchParams.delete("comment");
-          url.searchParams.delete("summary");
-        }
-        url.searchParams.set("view", artifact.id);
-        if (showSummary) url.searchParams.set("summary", "1");
-        window.history.replaceState(null, "", url);
-        const comment = url.searchParams.get("comment");
-        const summary = url.searchParams.get("summary") === "1";
-        setPreviewArtifact(artifact);
-        setPreviewUrl(
-          grant.url +
-            (comment ? `&comment=${encodeURIComponent(comment)}` : "") +
-            (summary ? "&summary=1" : ""),
-        );
+        const asked = from ? { ...goal, back: "1" } : goal;
+        const url = offline
+          ? await offline.preview(artifact.id, asked)
+          : (
+              (await api(`/api/artifacts/${artifact.id}/preview-grant`, {
+                method: "POST",
+              })) as { url: string }
+            ).url +
+            Object.entries(asked)
+              .map(([name, value]) => `&${name}=${encodeURIComponent(value)}`)
+              .join("");
+        const preview = { key: ++previewKey.current, artifact, url, goal };
+        setNotice("");
+        setPreviews((open) => {
+          if (!from) return [preview];
+          // Only over the document the link is in, and only once.
+          return open.at(-1)?.key === from ? [...open, preview] : open;
+        });
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "Preview failed");
       }
     },
-    [api, offline, setPreviewArtifact, setPreviewUrl, setNotice],
+    [api, offline, setNotice, setPreviews],
   );
 
-  useEffect(() => {
-    const artifactId = new URLSearchParams(window.location.search).get("view");
-    if (offline || !artifactId || previewUrl || auth !== "authenticated")
-      return;
-    void api(`/api/artifacts/${artifactId}`)
-      .then((value) => openPreview((value as ArtifactDetails).artifact))
-      .catch((error) =>
+  const openAddress = useCallback(
+    async (search: string, from = 0) => {
+      const asked = new URLSearchParams(search);
+      const id = asked.get("view");
+      if (!id) return;
+      const goal: Goal = {};
+      for (const name of goals) {
+        const value = asked.get(name);
+        if (value) goal[name] = value.slice(0, 1000);
+      }
+      try {
+        const { artifact } = (await api(
+          `/api/artifacts/${encodeURIComponent(id)}`,
+        )) as ArtifactDetails;
+        await openPreview(artifact, goal, from);
+      } catch (error) {
         setNotice(
           error instanceof Error ? error.message : "Artifact not found",
-        ),
-      );
-  }, [api, auth, offline, openPreview, previewUrl]);
+        );
+      }
+    },
+    [api, openPreview, setNotice],
+  );
+  const openLink = useCallback(
+    (search: unknown, from: number) =>
+      typeof search === "string" && void openAddress(search, from),
+    [openAddress],
+  );
+
+  const addressed = useRef(false);
+  useEffect(() => {
+    if (offline || addressed.current || auth !== "authenticated") return;
+    addressed.current = true;
+    void openAddress(window.location.search);
+  }, [auth, offline, openAddress]);
+  // The address names what is shown, so that it can be reloaded or copied.
+  const shown = previews.at(-1);
+  const wasShown = useRef(false);
+  useEffect(() => {
+    if (offline || (!shown && !wasShown.current)) return;
+    wasShown.current = Boolean(shown);
+    const url = new URL(window.location.href);
+    for (const name of ["view", ...goals]) url.searchParams.delete(name);
+    if (shown) {
+      url.searchParams.set("view", shown.artifact.id);
+      for (const [name, value] of Object.entries(shown.goal))
+        url.searchParams.set(name, value);
+    }
+    window.history.replaceState(null, "", url);
+  }, [offline, shown]);
   async function moveArtifact(artifact: Artifact, folderId: string) {
     await api(`/api/artifacts/${artifact.id}`, {
       method: "PATCH",
@@ -1789,13 +1877,10 @@ export default function App({
     setSortDirection(key === "updated" ? "descending" : "ascending");
   }
 
-  const reading = previewArtifact?.id;
   const keepReading = useCallback(
-    (value: unknown) => {
-      if (reading)
-        (offline ?? device)?.keepReading?.(reading, value as Reading);
-    },
-    [offline, device, reading],
+    (id: string, reading: unknown) =>
+      (offline ?? device)?.keepReading?.(id, reading as Reading),
+    [offline, device],
   );
 
   const sortedArtifacts = useMemo(() => {
@@ -1944,7 +2029,7 @@ export default function App({
         </div>
       </header>
       <div className="mx-auto max-w-[1400px] space-y-3 px-3 py-4 sm:px-6 sm:py-5">
-        {!offline && <Decisions key={previewArtifact?.id} api={api} />}
+        {!offline && <Decisions key={shown?.artifact.id} api={api} />}
         {notice && (
           <div
             role="alert"
@@ -2228,7 +2313,9 @@ export default function App({
                             type="button"
                             className="ml-2 rounded border px-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
                             aria-label={`Summary of ${artifact.title}`}
-                            onClick={() => void openPreview(artifact, true)}
+                            onClick={() =>
+                              void openPreview(artifact, { summary: "1" })
+                            }
                           >
                             Summary
                           </button>
@@ -2485,20 +2572,18 @@ export default function App({
         offline={!!offline}
         frameUrl={offline?.frameUrl}
         onReading={keepReading}
-        artifact={previewArtifact}
-        url={previewUrl}
-        onOpenChange={(value) => {
-          if (!value) {
-            const url = new URL(window.location.href);
-            url.searchParams.delete("view");
-            url.searchParams.delete("comment");
-            url.searchParams.delete("summary");
-            if (!offline) window.history.replaceState(null, "", url);
-            setPreviewArtifact(null);
-            setPreviewUrl(null);
-            // The copy on this device gets the comments and place from here.
-            if (device?.status) void refresh();
-          }
+        previews={previews}
+        problem={notice}
+        onLink={openLink}
+        onBack={() => {
+          setNotice("");
+          setPreviews((open) => open.slice(0, -1));
+        }}
+        onClose={() => {
+          setNotice("");
+          setPreviews([]);
+          // The copy on this device gets the comments and place from here.
+          if (device?.status) void refresh();
         }}
       />
       <ShareDialog

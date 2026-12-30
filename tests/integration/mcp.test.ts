@@ -89,6 +89,7 @@ describe("MCP Streamable HTTP", () => {
         "get_metadata",
         "get_summary",
         "get_upload_status",
+        "link_to_passages",
         "list",
         "list_comments",
         "list_folders",

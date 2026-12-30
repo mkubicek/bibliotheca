@@ -14,14 +14,14 @@ export const readingShellScript = `
   function restorePlace() {
     const frame = document.getElementById("preview");
     if (!currentData || currentData.reading === undefined) return;
-    if (focusComment) jumped();
-    const place = focusComment ? null : currentData.reading?.place;
+    if (focusComment || linked || linkedPage) jumped();
+    const place = linkedPage ? { at: linkedPage, part: 0 } : focusComment || linked ? null : currentData.reading?.place;
     frame.contentWindow.postMessage({ type: "bibliotheca:restore", place: place || null }, "*");
   }
 
   // Without this, the first page would show for a moment before the right one.
   function awaitPlace(frame) {
-    if (!currentData.reading || focusComment) return;
+    if (focusComment || linked || !(currentData.reading || linkedPage)) return;
     frame.style.visibility = "hidden";
     setTimeout(() => (frame.style.visibility = ""), 1500);
   }

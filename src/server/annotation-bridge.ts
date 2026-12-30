@@ -22,6 +22,8 @@ export const annotationBridge = `<script>(() => {
   let annotations = [];
   // The comment a link points at: scroll to it once.
   let focus = null, focused = null, sought = null;
+  // Set for the owner: links into this library are passed on to be opened there.
+  const { library } = document.currentScript.dataset;
   let allowed = false, offered = null, offer = null, waiting = 0;
   const root = () => document.querySelector("[data-annotation-root]") || document.body;
 
@@ -183,8 +185,9 @@ export const annotationBridge = `<script>(() => {
     if (marks.length) {
       for (let part = marks[0]; (part = part.parentElement.closest("details")); ) part.open = true;
       marks[0].scrollIntoView({ block: "center" });
-      // A short ring shows which of the highlights was asked for.
-      for (const mark of marks) mark.animate?.([{ boxShadow: "0 0 0 5px #d97706" }, { boxShadow: "0 0 0 0 transparent" }], 900);
+      // A short ring shows which of the highlights was asked for. It fades, as
+      // Chrome leaves traces of one that shrinks.
+      for (const mark of marks) mark.animate?.([{ boxShadow: "0 0 0 5px #d97706" }, { boxShadow: "0 0 0 5px transparent" }], 900);
       focus = null;
     } else if (sought !== focus && root().hasAttribute("data-annotation-paged")) {
       // It may be on another page, which only the viewer can find.
@@ -192,8 +195,13 @@ export const annotationBridge = `<script>(() => {
       if (!annotation) return;
       sought = focus;
       document.dispatchEvent(new CustomEvent("bibliotheca:find", { detail: annotation }));
-    }
+    } else if (!root().hasAttribute("data-annotation-paged")) missing();
   }
+  function missing() {
+    parent.postMessage({ type: "bibliotheca:missing", id: focus }, "*");
+    focus = null;
+  }
+  document.addEventListener("bibliotheca:missing", missing);
 
   // Restoring a place, a jump and a turned phone scroll too, but nobody reads on.
   let moved = false, width = innerWidth;
@@ -237,6 +245,12 @@ export const annotationBridge = `<script>(() => {
   document.addEventListener("click", (event) => {
     const mark = event.target.closest?.("mark[data-artifact-annotation]");
     if (mark && getSelection().isCollapsed) parent.postMessage({ type: "bibliotheca:open", id: mark.dataset.artifactAnnotation }, "*");
+  });
+  addEventListener("click", (event) => {
+    const href = event.target.closest?.("a[href]")?.getAttribute("href");
+    if (event.defaultPrevented || !library || !href?.startsWith(library + "/?")) return;
+    event.preventDefault();
+    parent.postMessage({ type: "bibliotheca:link", href }, "*");
   });
   // Saved on a device the page has no address of its own, so a link to a place
   // in it would leave it for the page around it. Spelled out, it stays.

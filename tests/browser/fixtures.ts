@@ -227,15 +227,21 @@ export async function publish(page: Page, options: Partial<Report> = {}) {
   await expect(item.getByText("Private", { exact: true })).toBeVisible();
   return item;
 }
-export async function share(page: Page, comments = false) {
-  await row(page)
-    .getByRole("button", { name: "Share " + report.title })
+export async function share(
+  page: Page,
+  comments = false,
+  title = report.title,
+) {
+  await row(page, title)
+    .getByRole("button", { name: "Share " + title })
     .click();
   const dialog = page.getByRole("dialog");
   if (comments) await dialog.getByLabel(/Allow unverified/).check();
   await dialog.getByRole("button", { name: "Create share link" }).click();
   const url = await dialog.locator("input[readonly]").inputValue();
   await dialog.getByRole("button", { name: "Close" }).click();
-  await expect(row(page).getByText("Shared", { exact: true })).toBeVisible();
+  await expect(
+    row(page, title).getByText("Shared", { exact: true }),
+  ).toBeVisible();
   return url;
 }

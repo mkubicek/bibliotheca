@@ -342,6 +342,7 @@ async function start() {
       }
     }
     if (fallback) goTo(fallback);
+    else document.dispatchEvent(new CustomEvent("bibliotheca:missing"));
   }
   turn = () => {
     if (!wanted) return;
