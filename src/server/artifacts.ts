@@ -574,10 +574,36 @@ export class ArtifactRepository {
     return this.getArtifact(id)!;
   }
 
+  // For agents: they say what they read, and whether guests may see the result.
+  assertReplaceable(
+    id: string,
+    expectedRevision: number,
+    allowShared = false,
+  ): ArtifactRecord {
+    const current = this.getArtifact(id);
+    if (!current)
+      throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
+    if (current.revision !== expectedRevision)
+      throw new ArtifactError(
+        "stale_revision",
+        `The artifact is at revision ${current.revision}, not ${expectedRevision}. Read it again before replacing it.`,
+        409,
+      );
+    if (current.shared && !allowShared)
+      throw new ArtifactError(
+        "artifact_shared",
+        "Guests with the link would see this revision. Ask the owner, then set allowShared.",
+        409,
+      );
+    return current;
+  }
+
   async replaceArtifact(
     id: string,
     file: UploadedFile,
     options: {
+      // Runs inside the transaction; throwing keeps the current revision.
+      beforeCommit?: () => void;
       onCommit?: (artifactId: string, committedAt: string) => void;
     } = {},
   ): Promise<ArtifactRecord> {
@@ -596,6 +622,7 @@ export class ArtifactRepository {
     try {
       finalPath = await this.stageFile(file.contents, storagePath);
       this.database.transaction(() => {
+        options.beforeCommit?.();
         const revision = current.revision;
         this.database
           .prepare(
