@@ -56,6 +56,6 @@ for the reviewer second. Keep every heading and table row: write "none" or
 
 - [ ] I ran the relevant [checks](https://github.com/iosifache/bibliotheca#development-and-releases).
 - [ ] I checked the effect on private artifacts, existing shares and revisions.
-- [ ] I added this pull request's line to the fork changelog at the top of the README.
+- [ ] I added this pull request's line to the fork changelog at the top of the README, or, for a fix, its link on the line of the feature it fixes.
 - [ ] I updated the README and examples where needed.
 - [ ] Fixtures and screenshots contain no private data or credentials.
