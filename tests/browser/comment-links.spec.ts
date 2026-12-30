@@ -72,7 +72,7 @@ test("a comment link turns a PDF to the right page", async ({
 
   const link = await copiedLink(owner);
   await owner.goto(link);
-  await expect(reader.locator("output")).toHaveText("3 / 3");
+  await expect(reader.getByLabel("Page", { exact: true })).toHaveValue("3");
   await expect(reader.locator("mark")).toBeVisible();
 
   // The link leads into the library: without its sign-in it shows nothing.

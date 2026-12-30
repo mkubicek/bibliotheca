@@ -1,18 +1,27 @@
 import "pdfjs-dist/build/pdf.worker.mjs";
-import { getDocument, TextLayer } from "pdfjs-dist";
+import { getDocument, TextLayer, type PDFDocumentProxy } from "pdfjs-dist";
 
-const prev = document.querySelector<HTMLButtonElement>("#prev")!;
-const next = document.querySelector<HTMLButtonElement>("#next")!;
-const status = document.querySelector("output")!;
+const element = <T extends HTMLElement>(selector: string) =>
+  document.querySelector<T>(selector)!;
+const bar = element("#bar");
+const toggle = element<HTMLButtonElement>("#toggle");
+const prev = element<HTMLButtonElement>("#prev");
+const next = element<HTMLButtonElement>("#next");
+const number = element<HTMLInputElement>("#number");
+const total = document.querySelector("output")!;
+const zoomOut = element<HTMLButtonElement>("#out");
+const fitWidth = element<HTMLButtonElement>("#fit");
+const zoomIn = element<HTMLButtonElement>("#in");
+const contents = element("#contents");
 const message = document.querySelector("p")!;
-const canvas = document.querySelector("canvas")!;
-const sheet = document.querySelector<HTMLDivElement>("#sheet")!;
-const layer = document.querySelector<HTMLDivElement>(".textLayer")!;
+const main = document.querySelector("main")!;
+
 function failed() {
   message.hidden = false;
+  message.className = "";
   message.textContent =
     "Unable to display this PDF. Download the original to open it locally.";
-  sheet.hidden = true;
+  main.hidden = true;
 }
 interface Quote {
   quote: string;
@@ -28,6 +37,14 @@ document.addEventListener("bibliotheca:find", (event) => {
   turn();
 });
 const squeeze = (value: string) => value.replace(/\s+/g, "");
+
+const zooms = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 3];
+
+interface Size {
+  width: number;
+  height: number;
+}
+
 async function start() {
   const source = document.querySelector("#data")!;
   const data = Uint8Array.from(atob(source.textContent!), (c) =>
@@ -41,72 +58,235 @@ async function start() {
     maxImageSize: 16000000,
   });
   const pdf = await task.promise;
-  let current = 1;
-  let busy = false;
+  const count = pdf.numPages;
+  let zoom = 1;
   let width = 0;
-  async function show(pageNumber: number) {
-    busy = true;
-    prev.disabled = next.disabled = true;
-    width = document.documentElement.clientWidth;
+
+  // Every page has its place from the start, sized like the first until its own
+  // size is known. Only the pages near the reader are drawn.
+  const sizeOf = async (page: number): Promise<Size> => {
+    const view = (await pdf.getPage(page)).getViewport({ scale: 1 });
+    return { width: view.width, height: view.height };
+  };
+  const first = await sizeOf(1);
+  const sizes: Size[] = Array.from({ length: count }, () => first);
+  const sheets = sizes.map((_, index) => {
+    const sheet = document.createElement("div");
+    sheet.className = "sheet";
+    sheet.dataset.page = String(index + 1);
+    return sheet;
+  });
+  main.append(...sheets);
+
+  function scaleOf(index: number) {
+    const size = sizes[index];
+    const fit = Math.min(2, Math.max(1, width - 24) / size.width);
+    return Math.min(fit * zoom, 4096 / Math.max(size.width, size.height));
+  }
+  function measure(index: number) {
+    const scale = scaleOf(index);
+    sheets[index].style.width = sizes[index].width * scale + "px";
+    sheets[index].style.height = sizes[index].height * scale + "px";
+  }
+
+  // The page a jump asked for stays current while the view stays where the jump
+  // left it: short pages at the end cannot all reach the top.
+  let pinned: { page: number; at: number; entry?: HTMLElement } | null = null;
+  const held = () =>
+    pinned && Math.abs(scrollY - pinned.at) < 2 ? pinned : null;
+  /** The page showing the most of itself; the first of several equals. */
+  function current() {
+    const jumped = held();
+    if (jumped) return jumped.page;
+    const top = bar.offsetHeight;
+    let low = 0;
+    let high = count - 1;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (sheets[middle].getBoundingClientRect().bottom > top) high = middle;
+      else low = middle + 1;
+    }
+    let page = low;
+    let most = 0;
+    for (let index = low; index < count; index++) {
+      const box = sheets[index].getBoundingClientRect();
+      if (box.top >= innerHeight) break;
+      const shown = Math.min(box.bottom, innerHeight) - Math.max(box.top, top);
+      if (shown > most + 1) [page, most] = [index, shown];
+    }
+    return page + 1;
+  }
+  let mark: Mark = () => {};
+  function report() {
+    const page = current();
+    // How far down that page the reader is, for headings within it.
+    const box = sheets[page - 1].getBoundingClientRect();
+    const line = bar.offsetHeight + innerHeight / 3;
+    mark(page, Math.max(0, line - box.top) / box.height, held()?.entry);
+    if (document.activeElement !== number) number.value = String(page);
+    prev.disabled = page <= 1;
+    next.disabled = page >= count;
+  }
+
+  /** Changes page sizes without moving what the reader is looking at. */
+  function keeping(change: () => void) {
+    const jumped = held();
+    const sheet = sheets[current() - 1];
+    const before = sheet.getBoundingClientRect();
+    const part = (bar.offsetHeight - before.top) / before.height;
+    change();
+    const after = sheet.getBoundingClientRect();
+    scrollBy(0, after.top + part * after.height - bar.offsetHeight);
+    // A jump the reader has since scrolled away from stays forgotten.
+    if (jumped) jumped.at = scrollY;
+    else pinned = null;
+  }
+
+  /** Indices of the pages within `screens` screen heights of the view. */
+  function near(screens: number) {
+    const reach = innerHeight * screens;
+    const found: number[] = [];
+    const from = current() - 1;
+    const inside = (index: number) => {
+      const box = sheets[index].getBoundingClientRect();
+      return box.bottom > -reach && box.top < innerHeight + reach;
+    };
+    for (let index = from; index >= 0 && inside(index); index--)
+      found.push(index);
+    for (let index = from + 1; index < count && inside(index); index++)
+      found.push(index);
+    return found;
+  }
+
+  async function draw(index: number) {
+    const sheet = sheets[index];
+    const page = await pdf.getPage(index + 1);
+    const scale = scaleOf(index);
+    const viewport = page.getViewport({ scale });
+    // A large canvas fails silently on phones, so detail gives way first.
+    const density = Math.min(
+      2,
+      window.devicePixelRatio || 1,
+      Math.sqrt(16e6 / (viewport.width * viewport.height)),
+    );
+    const canvas = document.createElement("canvas");
+    canvas.width = viewport.width * density;
+    canvas.height = viewport.height * density;
+    await page.render({
+      canvas,
+      viewport,
+      transform: [density, 0, 0, density, 0, 0],
+    }).promise;
+    const layer = document.createElement("div");
+    layer.className = "textLayer";
+    layer.style.setProperty("--total-scale-factor", String(scale));
+    sheet.replaceChildren(canvas, layer);
+    await new TextLayer({
+      textContentSource: page.streamTextContent(),
+      container: layer,
+      viewport,
+    }).render();
+    sheet.dataset.scale = String(scale);
+    page.cleanup();
+    document.dispatchEvent(new Event("bibliotheca:rendered"));
+  }
+
+  let drawing = false;
+  async function paint() {
+    if (drawing) return;
+    drawing = true;
     try {
-      const page = await pdf.getPage(pageNumber);
-      const base = page.getViewport({ scale: 1 });
-      // Drawn at the size shown, so the selectable text lines up with it.
-      const scale = Math.min(
-        2,
-        Math.max(1, width - 24) / base.width,
-        4096 / Math.max(base.width, base.height),
-      );
-      const viewport = page.getViewport({ scale });
-      const density = Math.min(2, window.devicePixelRatio || 1);
-      canvas.width = viewport.width * density;
-      canvas.height = viewport.height * density;
-      canvas.style.width = viewport.width + "px";
-      canvas.style.height = viewport.height + "px";
-      await page.render({
-        canvas,
-        viewport,
-        transform: [density, 0, 0, density, 0, 0],
-      }).promise;
-      sheet.hidden = false;
-      layer.replaceChildren();
-      layer.style.setProperty("--total-scale-factor", String(scale));
-      await new TextLayer({
-        textContentSource: page.streamTextContent(),
-        container: layer,
-        viewport,
-      }).render();
-      document.dispatchEvent(new Event("bibliotheca:rendered"));
-      page.cleanup();
-      if (current !== pageNumber) scrollTo(0, 0);
-      current = pageNumber;
-      message.hidden = true;
-      status.textContent = current + " / " + pdf.numPages;
+      // The view may move while a page is drawn, so the choice is made anew.
+      for (;;) {
+        const index = near(1).find(
+          (i) => sheets[i].dataset.scale !== String(scaleOf(i)),
+        );
+        if (index === undefined) break;
+        await draw(index);
+        message.hidden = true;
+      }
+      // Pages far away give their memory back, unless text on them is selected.
+      const keep = new Set(near(3));
+      const selection = getSelection();
+      let released = false;
+      sheets.forEach((sheet, index) => {
+        if (keep.has(index) || !sheet.firstChild) return;
+        if (!selection?.isCollapsed && selection?.containsNode(sheet, true))
+          return;
+        sheet.replaceChildren();
+        delete sheet.dataset.scale;
+        released = true;
+      });
+      if (released) document.dispatchEvent(new Event("bibliotheca:rendered"));
     } catch {
       failed();
     } finally {
-      busy = false;
-      prev.disabled = current <= 1;
-      next.disabled = current >= pdf.numPages;
+      drawing = false;
     }
   }
-  prev.onclick = () => show(current - 1);
-  next.onclick = () => show(current + 1);
-  let redraw = 0;
-  function fit() {
-    clearTimeout(redraw);
-    redraw = window.setTimeout(() => {
-      if (busy) fit();
-      else if (document.documentElement.clientWidth !== width) show(current);
+
+  function goTo(page: number, offset = 0, entry?: HTMLElement) {
+    const target = Math.min(count, Math.max(1, Math.round(page) || 1));
+    const box = sheets[target - 1].getBoundingClientRect();
+    scrollTo(scrollX, scrollY + box.top + offset - bar.offsetHeight - 8);
+    pinned = { page: target, at: scrollY, entry };
+    number.blur();
+    report();
+    void paint();
+  }
+
+  // Measured on the window, not on `main`: wide pages would hold that open.
+  const available = () =>
+    document.documentElement.clientWidth -
+    (contents.hidden || innerWidth < 700 ? 0 : contents.offsetWidth);
+  function layout() {
+    width = available();
+    sizes.forEach((_, index) => measure(index));
+  }
+  layout();
+
+  prev.onclick = () => goTo(current() - 1);
+  next.onclick = () => goTo(current() + 1);
+  number.onchange = () => goTo(Number(number.value));
+  number.onfocus = () => number.select();
+  total.textContent = "/ " + count;
+  number.disabled = zoomOut.disabled = fitWidth.disabled = false;
+  zoomIn.disabled = false;
+  function zoomTo(value: number) {
+    zoom = value;
+    keeping(layout);
+    zoomOut.disabled = zoom === zooms[0];
+    zoomIn.disabled = zoom === zooms[zooms.length - 1];
+    void paint();
+  }
+  zoomOut.onclick = () => zoomTo(zooms[zooms.indexOf(zoom) - 1]);
+  zoomIn.onclick = () => zoomTo(zooms[zooms.indexOf(zoom) + 1]);
+  fitWidth.onclick = () => zoomTo(1);
+
+  let frame = 0;
+  addEventListener("scroll", () => {
+    frame ||= requestAnimationFrame(() => {
+      frame = 0;
+      report();
+      void paint();
+    });
+  });
+  let resized = 0;
+  function refit() {
+    clearTimeout(resized);
+    resized = window.setTimeout(() => {
+      if (available() !== width) keeping(layout);
+      report();
+      void paint();
     }, 150);
   }
-  addEventListener("resize", fit);
-  await show(1);
+  addEventListener("resize", refit);
+
   async function find(target: Quote) {
     const quote = squeeze(target.quote);
     let fallback = 0;
-    for (let number = 1; number <= pdf.numPages; number++) {
-      const { items } = await (await pdf.getPage(number)).getTextContent();
+    for (let page = 1; page <= count; page++) {
+      const { items } = await (await pdf.getPage(page)).getTextContent();
       const text = squeeze(
         items.map((item) => ("str" in item ? item.str : "")).join(""),
       );
@@ -114,11 +294,10 @@ async function start() {
       if (at < 0) continue;
       const before = text.slice(0, at);
       const prefix = squeeze(target.prefix);
-      if (before.endsWith(prefix) || prefix.endsWith(before))
-        return show(number);
-      fallback ||= number;
+      if (before.endsWith(prefix) || prefix.endsWith(before)) return goTo(page);
+      fallback ||= page;
     }
-    if (fallback) await show(fallback);
+    if (fallback) goTo(fallback);
   }
   turn = () => {
     if (!wanted) return;
@@ -126,8 +305,161 @@ async function start() {
     wanted = null;
     void find(target);
   };
+
+  mark = await showContents(pdf, goTo, refit, report);
+  // The sidebar may have taken some of the width.
+  keeping(layout);
+  report();
+  await paint();
+  message.hidden = true;
   turn();
-  // The frame may have been resized while the first page was drawing.
-  fit();
+
+  // Learn the other pages' sizes while the reader starts on the first.
+  for (let page = 2; page <= count; page++) {
+    const size = await sizeOf(page);
+    if (size.width === first.width && size.height === first.height) continue;
+    keeping(() => {
+      sizes[page - 1] = size;
+      measure(page - 1);
+    });
+    void paint();
+  }
 }
+
+type Outline = Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>;
+
+/** A bookmark's page, and how far down it, as a share of its height. */
+interface Place {
+  page: number;
+  part: number;
+}
+/** Marks the entry for where the reader is, or the one just chosen. */
+type Mark = (page: number, part: number, chosen?: HTMLElement) => void;
+
+/** The document's own bookmarks, as a list that jumps to their places. */
+async function showContents(
+  pdf: PDFDocumentProxy,
+  goTo: (page: number, offset?: number, entry?: HTMLElement) => void,
+  refit: () => void,
+  located: () => void,
+): Promise<Mark> {
+  const outline = await pdf.getOutline().catch(() => null);
+  if (!outline?.length) return () => {};
+
+  async function locate(
+    dest: Outline[number]["dest"],
+  ): Promise<Place | undefined> {
+    const target =
+      typeof dest === "string" ? await pdf.getDestination(dest) : dest;
+    if (!target) return;
+    const [ref, kind] = target;
+    const index =
+      typeof ref === "object" && ref
+        ? await pdf.getPageIndex(ref)
+        : Number(ref);
+    const page = await pdf.getPage(index + 1);
+    // A bookmark may name a height on its page, measured from the bottom.
+    const height =
+      kind?.name === "XYZ"
+        ? target[3]
+        : kind?.name === "FitH" || kind?.name === "FitBH"
+          ? target[2]
+          : null;
+    let part = 0;
+    if (typeof height === "number") {
+      const view = page.getViewport({ scale: 1 });
+      const [, y] = view.convertToViewportPoint(0, height);
+      part = Math.max(0, y / view.height);
+    }
+    return { page: index + 1, part };
+  }
+  const entries: {
+    button: HTMLElement;
+    dest: Outline[number]["dest"];
+    place?: Place;
+  }[] = [];
+  async function follow(entry: (typeof entries)[number]) {
+    const place = await locate(entry.dest);
+    if (!place) return;
+    if (innerWidth < 700) open(false);
+    const sheet = document.querySelector(`[data-page="${place.page}"]`)!;
+    goTo(place.page, place.part * sheet.clientHeight, entry.button);
+  }
+
+  let marked: HTMLElement | undefined;
+  // The list moves with the reader, so the mark stays in sight.
+  function reveal() {
+    if (!marked || contents.hidden) return;
+    const item = marked.getBoundingClientRect();
+    const box = contents.getBoundingClientRect();
+    if (item.top < box.top || item.bottom > box.bottom)
+      contents.scrollTop += item.top - box.top - box.height / 3;
+  }
+  const mark: Mark = (page, part, chosen) => {
+    let found = chosen;
+    if (!found) {
+      // The last bookmark at or before this spot, in the order of the pages.
+      let best: Place | undefined;
+      for (const { button, place } of entries) {
+        if (!place || place.page > page) continue;
+        if (place.page === page && place.part > part) continue;
+        if (best && (place.page - best.page || place.part - best.part) < 0)
+          continue;
+        [found, best] = [button, place];
+      }
+      // Before the first bookmark, as on a cover, that one is what comes next.
+      found ??= entries[0]?.button;
+    }
+    if (found === marked) return;
+    marked?.removeAttribute("aria-current");
+    found?.setAttribute("aria-current", "location");
+    marked = found;
+    reveal();
+  };
+
+  let listed = 0;
+  function list(items: Outline, depth: number): HTMLUListElement {
+    const ul = document.createElement("ul");
+    for (const item of items) {
+      if (++listed > 2000) break;
+      const li = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = item.title;
+      button.disabled = !item.dest;
+      const entry = { button, dest: item.dest };
+      if (item.dest) entries.push(entry);
+      button.onclick = () => void follow(entry).catch(() => {});
+      li.append(button);
+      if (item.items.length && depth < 8)
+        li.append(list(item.items, depth + 1));
+      ul.append(li);
+    }
+    return ul;
+  }
+  contents.append(list(outline, 1));
+
+  function open(shown: boolean) {
+    contents.hidden = !shown;
+    toggle.setAttribute("aria-expanded", String(shown));
+    document.body.classList.toggle("with-contents", shown);
+    reveal();
+    refit();
+  }
+  // Over the page, not beside it, once the window narrows.
+  matchMedia("(max-width:699px)").addEventListener("change", (event) => {
+    if (event.matches) open(false);
+  });
+  toggle.hidden = false;
+  toggle.onclick = () => open(Boolean(contents.hidden));
+  open(innerWidth >= 900);
+  // Finding every bookmark's page takes a while in a long list.
+  void Promise.all(
+    entries.map(async (entry) => {
+      entry.place = await locate(entry.dest).catch(() => undefined);
+    }),
+  ).then(located);
+  return mark;
+}
+
 start().catch(failed);

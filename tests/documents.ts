@@ -27,9 +27,22 @@ export const epub = zip({
 
 /** A small text PDF with one line per page. */
 export function pdf(...pages: string[]) {
+  return write(pages, []);
+}
+/** The same, with a bookmark to each of the pages named. */
+export function bookmarkedPdf(
+  pages: string[],
+  bookmarks: [title: string, page: number][],
+) {
+  return write(pages, bookmarks);
+}
+
+function write(pages: string[], bookmarks: [string, number][]) {
   const font = 3 + pages.length * 2;
+  const outline = font + 1;
+  const item = (i: number) => outline + 1 + i;
   const objects = [
-    "<</Type/Catalog/Pages 2 0 R>>",
+    `<</Type/Catalog/Pages 2 0 R${bookmarks.length ? `/Outlines ${outline} 0 R` : ""}>>`,
     `<</Type/Pages/Kids[${pages.map((_, i) => `${3 + i * 2} 0 R`).join(" ")}]/Count ${pages.length}>>`,
     ...pages.flatMap((line, i) => {
       const content = `BT /F 14 Tf 20 100 Td (${line}) Tj ET`;
@@ -40,6 +53,14 @@ export function pdf(...pages: string[]) {
     }),
     "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
   ];
+  if (bookmarks.length)
+    objects.push(
+      `<</Type/Outlines/First ${item(0)} 0 R/Last ${item(bookmarks.length - 1)} 0 R/Count ${bookmarks.length}>>`,
+      ...bookmarks.map(
+        ([title, page], i) =>
+          `<</Title(${title})/Parent ${outline} 0 R/Dest[${3 + (page - 1) * 2} 0 R/Fit]${i ? `/Prev ${item(i - 1)} 0 R` : ""}${i < bookmarks.length - 1 ? `/Next ${item(i + 1)} 0 R` : ""}>>`,
+      ),
+    );
   let body = "%PDF-1.4\n";
   const offsets = objects.map((object, i) => {
     const offset = body.length;

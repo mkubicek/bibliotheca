@@ -22,6 +22,7 @@
 > - **Upload any file from a hosted chat.** A PDF made by Claude on the web could not reach the library; a secret made for one upload now lets its sandbox send the file. [PR #16](https://github.com/mkubicek/bibliotheca/pull/16) · Upstream: not proposed
 > - **Open artifacts without a waiting screen.** "Checking access…" flashed before every artifact, and a share link loaded the page twice. [PR #20](https://github.com/mkubicek/bibliotheca/pull/20) · Upstream: not proposed
 > - **Comment without the panel getting in the way.** Selecting text opened the comments and moved the document; now a button offers it, highlights and comments lead to each other, and the comment link is in the preview. [PR #21](https://github.com/mkubicek/bibliotheca/pull/21) · Upstream: not proposed
+> - **Read PDFs by scrolling.** The preview showed one page with two buttons; pages now follow each other, with the document's contents beside them, page jump and zoom. [PR #22](https://github.com/mkubicek/bibliotheca/pull/22) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -98,7 +99,7 @@ The current revision opens in the owner preview and guest link. Downloads always
 
 | Format | Preview                                  | Text annotations                 |
 | ------ | ---------------------------------------- | -------------------------------- |
-| PDF    | PDF.js pages with selectable text        | Yes, page by page                |
+| PDF    | Scrolling pages, bookmarks and zoom      | Yes, with selectable text        |
 | EPUB   | Reflowed XHTML chapters in reading order | With a separate content hostname |
 | DOCX   | Reflowed main document paragraphs        | With a separate content hostname |
 
