@@ -19,6 +19,7 @@ import {
 } from "./http.js";
 import { shareShellHtml, shareShellScript } from "./share-shell.js";
 import { artifactPage } from "./artifact-page.js";
+import { linkedLibrary, withoutLibraryLinks } from "./library-links.js";
 import { registerOfflineFrame } from "./offline-frame.js";
 import { registerThreadRoutes } from "./thread-routes.js";
 import { registerReadingRoutes, type ReadingPlaces } from "./reading-places.js";
@@ -207,7 +208,7 @@ export function createContentApp(
         reading: places.get(result.artifact.id),
         summary: summaries.get(result.artifact),
         canComment: false,
-        // For the private link to a comment, which opens in the library.
+        // For links into the library, such as the private one to a comment.
         libraryUrl: config.adminOrigin.origin,
         previewGrants: {
           embedded: result.embeddedGrant,
@@ -269,9 +270,13 @@ export function createContentApp(
     artifact: ArtifactRecord,
     response: Response,
     download: boolean,
+    owner: boolean,
     theme?: unknown,
   ): Promise<void> {
-    const contents = await artifacts.readArtifactFile(artifact);
+    const file = await artifacts.readArtifactFile(artifact);
+    const contents = owner
+      ? file
+      : withoutLibraryLinks(file, artifact.fileType, config);
     response.setHeader("Cache-Control", "private, no-store");
     response.setHeader("Cross-Origin-Opener-Policy", "same-origin");
     response.setHeader("Connection-Allowlist", "()");
@@ -298,7 +303,12 @@ export function createContentApp(
         isDocument(artifact.fileType) && viewers[artifact.fileType].scripted,
       ),
     );
-    const page = await artifactPage(artifact, contents, theme);
+    const page = await artifactPage(
+      artifact,
+      contents,
+      theme,
+      owner ? linkedLibrary(config) : undefined,
+    );
     if (page !== null) {
       response.type("html").send(page);
       return;
@@ -325,14 +335,24 @@ export function createContentApp(
     const authorization = authorize(request, response);
     if (!authorization) return;
     response.vary("Cookie");
-    await sendArtifact(authorization.artifact, response, false);
+    await sendArtifact(
+      authorization.artifact,
+      response,
+      false,
+      authorization.kind === "owner",
+    );
   });
 
   app.get("/a/:slug/download", async (request, response) => {
     const authorization = authorize(request, response);
     if (!authorization) return;
     response.vary("Cookie");
-    await sendArtifact(authorization.artifact, response, true);
+    await sendArtifact(
+      authorization.artifact,
+      response,
+      true,
+      authorization.kind === "owner",
+    );
   });
 
   app.post(
@@ -391,7 +411,12 @@ export function createContentApp(
           });
           return;
         }
-        await sendArtifact(authorization.artifact, response, false);
+        await sendArtifact(
+          authorization.artifact,
+          response,
+          false,
+          authorization.kind === "owner",
+        );
         return;
       }
       const artifact = sharing.consumePreviewRenderGrant(
@@ -399,7 +424,7 @@ export function createContentApp(
         input.grant,
         "content",
       );
-      await sendArtifact(artifact, response, false, request.query.theme);
+      await sendArtifact(artifact, response, false, true, request.query.theme);
     },
   );
 
@@ -415,7 +440,7 @@ export function createContentApp(
         grant,
         "download",
       );
-      await sendArtifact(artifact, response, true);
+      await sendArtifact(artifact, response, true, true);
     },
   );
 

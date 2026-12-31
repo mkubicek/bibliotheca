@@ -27,8 +27,8 @@ function framePage(libraryOrigins: string[]): string {
   const say = (type) => parent.postMessage({ type }, "*");
   let frame;
   addEventListener("message", (event) => {
-    // What the document's own frame reports, such as where the reader is.
-    if (frame && event.source === frame.contentWindow && event.data?.type === "bibliotheca:reading")
+    // Where the reader is, and a pressed link into the library.
+    if (frame && event.source === frame.contentWindow && ["bibliotheca:reading", "bibliotheca:link"].includes(event.data?.type))
       return parent.postMessage(event.data, "*");
     if (event.source !== parent || !${JSON.stringify(libraryOrigins)}.includes(event.origin)) return;
     if (event.data?.type !== "bibliotheca:offline-document" || typeof event.data.html !== "string") return;

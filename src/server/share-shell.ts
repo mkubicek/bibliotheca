@@ -1,4 +1,5 @@
 import { documentTypes } from "./documents/formats.js";
+import { linkShellScript, linkShellStyle } from "./link-shell.js";
 import { readingShellScript } from "./reading-shell.js";
 import {
   summaryShellDark,
@@ -36,6 +37,7 @@ export function renderShareShell(sample?: { logo: string; data: unknown }) {
     .form-actions{display:flex;justify-content:flex-end;gap:8px}.form-actions .submit{padding:0 16px}.form-actions .action{font-size:.78rem}.comment.anchored{cursor:pointer}.anchored .annotation-reference:hover{border-left-color:#d97706}
     @media(max-width:720px){.meta{display:none}.action-label{display:none}.action{width:34px;justify-content:center;padding:0}.comments-open .comments-panel{position:absolute;z-index:5;right:0;bottom:0;width:min(100%,390px);height:calc(100% - 48px);box-shadow:-16px 0 40px rgba(0,0,0,.18)}.comments-inner{width:min(100vw,390px)}.type{display:none}}
     ${summaryShellStyle}
+    ${linkShellStyle}
     ${viewerLayoutStyle}
   </style>
   <style id="dark-style" media="(prefers-color-scheme: dark)">
@@ -55,7 +57,7 @@ export function renderShareShell(sample?: { logo: string; data: unknown }) {
       </nav>
     </header>
     <div class="workspace">
-      <main class="preview-pane"><iframe id="preview" name="artifact-preview" class="preview" sandbox="allow-scripts" title="Artifact preview"></iframe><div id="downloadOnly" class="download-only hidden">This artifact is available as a download.</div></main>
+      <main class="preview-pane"><iframe id="preview" name="artifact-preview" class="preview" sandbox="allow-scripts" title="Artifact preview"></iframe><div id="downloadOnly" class="download-only hidden">This artifact is available as a download.</div><p id="linkNote" class="link-note hidden" role="status"></p></main>
       <aside id="summaryPanel" class="comments-panel" aria-hidden="true" aria-label="Summary" hidden>
         <div class="comments-inner">
           <header class="comments-header"><h2>Summary</h2><button id="summaryClose" class="icon-button" type="button" aria-label="Close summary"><svg viewBox="0 0 24 24" fill="none" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>
@@ -96,7 +98,7 @@ export const shareShellScript = `(() => {
   let currentComments = [];
   let pendingSelection = null;
   // Set by a private link to one comment.
-  const focusComment = fragment.get("comment");
+  let focusComment = fragment.get("comment");
   // The comment picked by a link or a click, and whether the list still has to show it.
   let picked = focusComment;
   let unseen = Boolean(focusComment);
@@ -138,6 +140,7 @@ export const shareShellScript = `(() => {
   ${threadShellScript}
   ${readingShellScript}
   ${summaryShellScript}
+  ${linkShellScript}
   // Asked for by a press, and again once the document is there to show it.
   let revealed;
   function sendAnnotations(reveal) {
@@ -151,9 +154,9 @@ export const shareShellScript = `(() => {
       type: "bibliotheca:annotations",
       canAnnotate: Boolean(currentData?.previewGrants?.annotation),
       reveal: typeof reveal === "string" ? reveal : undefined,
-      focus: currentComments.find((item) => item.id === focusComment)?.threadId || focusComment,
+      focus: linked?.id || currentComments.find((item) => item.id === focusComment)?.threadId || focusComment,
       // The passage looked up comes first: the frame takes a limited number.
-      annotations: sourceAnnotation().concat(currentComments
+      annotations: (linked ? [linked] : []).concat(sourceAnnotation(), currentComments
         // A resolved thread is highlighted only when a link asks for it.
         .filter((item) => item.annotation && !item.annotation.detached && (!item.resolved || item.id === focusComment || item.id === picked))
         .map((item) => ({ id: item.id, quote: item.annotation.quote, prefix: item.annotation.prefix, suffix: item.annotation.suffix }))),
@@ -201,6 +204,9 @@ export const shareShellScript = `(() => {
       pick(value.id);
       return;
     }
+    if (value?.type === "bibliotheca:link") return followLink(value.href);
+    if (value?.type === "bibliotheca:missing") return passageMissing(value.id);
+    if (value?.type === "bibliotheca:open" && value.id === "linked") return dropLinked();
     if (value?.type === "bibliotheca:open" && value.id === lookedUp) {
       openSource(value.id);
       return;
@@ -377,11 +383,12 @@ export const shareShellScript = `(() => {
     document.getElementById("title").textContent = data.artifact.title;
     document.getElementById("type").textContent = data.artifact.fileType;
     document.getElementById("meta").textContent = "Updated " + when(data.artifact.updatedAt);
+    readGoal();
     configureActions(data);
     configurePreview(data);
     renderComments(data.comments);
     renderSummary();
-    if (data.summary && (data.showSummary || fragment.get("summary") === "1")) showPanel("summary");
+    if (data.summary && goal("summary") === "1") showPanel("summary");
     const annotationForm = document.getElementById("annotationForm");
     if (data.previewGrants?.annotation) {
       annotationForm.addEventListener("submit", async (event) => {

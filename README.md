@@ -26,6 +26,7 @@
 > - **Continue where you stopped reading.** A PDF or book always opened on its first page; it now opens where you left it, on any of your devices. [PR #25](https://github.com/mkubicek/bibliotheca/pull/25) · Upstream: not proposed
 > - **Read an agent's summary beside the document.** To check what an agent concluded you had to search for the passage yourself; its summary now stands next to the text, answer first, and every point leads to what it rests on. [PR #26](https://github.com/mkubicek/bibliotheca/pull/26) · Upstream: not proposed
 > - **Markdown shows code and quotes as written.** In code, `a < b` appeared as `a &lt; b`, and a quoted passage stayed plain text behind its `>`. [PR #27](https://github.com/mkubicek/bibliotheca/pull/27) · Upstream: not proposed
+> - **Jump from a link straight to a passage.** A link could only open a document at its start, and a reference in a summary could not be pressed; now it opens the book, PDF or page at the very words, with a way back. [PR #28](https://github.com/mkubicek/bibliotheca/pull/28) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -92,7 +93,8 @@ The video starts in the offline demo, then switches to a live server. An agent p
 - **Keep the conversation on the artifact.** Reply to a comment in the preview, and resolve it when it is settled. Replies are private: you and your agents see them, guests with a share link never do.
 - **Comment on a passage.** Select text in the preview and press **Comment**; ⌘ or Ctrl with Enter saves. A highlight opens its comment, and a comment scrolls to its highlight.
 - **Point at a comment.** **Copy link**, under a comment in the preview, gives a private link that opens the artifact at that comment, turning to its PDF page. It works only in your signed-in browser and grants no access. `list_comments` returns the same link.
-- **Continue where you stopped.** A PDF, EPUB or DOCX opens at the place where you left it, on whichever device you read next. Only you have such a place: guests start at the top, and nothing about their reading is stored. Only your own scrolling changes it: opening a document, turning the phone or a look at a comment does not. The app on your Home Screen also keeps it if the connection goes while you read.
+- **Continue where you stopped.** A PDF, EPUB or DOCX opens at the place where you left it, on whichever device you read next. Only you have such a place: guests start at the top, and nothing about their reading is stored. Only your own scrolling changes it: opening a document, turning the phone or a look at a comment or passage does not. The app on your Home Screen also keeps it if the connection goes while you read.
+- **Point at a passage.** Ask your agent for links to the passages or chapters it speaks of, in the chat or in a Markdown or HTML summary it saves here. A press opens the document there and highlights the words; **Back** returns to where you were. If the words are gone from a newer version, the document says so. Guests get the text without the address.
 - **Control access.** Copy a private link for your own signed-in browser, or create a guest link with comments. It expires after 14 days unless you pick another time or never. **All shared** lists active links, expiry times and unread feedback. Moving an artifact preserves its links. Replacing or restoring it changes what guests see. A comment follows its quoted text to the new version when that text can be placed unambiguously; otherwise it shows as belonging to a previous version.
 - **Read on any screen.** Choose **System**, **Light** or **Dark** in **Settings → Appearance**. Your browser remembers the choice. Guest links follow the guest’s system theme. HTML runs in a sandbox, Markdown escapes raw HTML, and the current document opens inline. A separate content hostname enables interactive HTML and text annotations. Historical previews disable scripts.
 
@@ -100,7 +102,7 @@ The video starts in the offline demo, then switches to a live server. An agent p
 
 ## Document viewers
 
-The current revision opens in the owner preview and guest link. Downloads always return the original bytes. Historical document revisions are download-only. Back up the data directory before upgrading, and do not go back to a build without these viewers once you have uploaded an EPUB or DOCX.
+The current revision opens in the owner preview and guest link. Downloads return the original bytes; only links into your library are taken out of what a guest gets. Historical document revisions are download-only. Back up the data directory before upgrading, and do not go back to a build without these viewers once you have uploaded an EPUB or DOCX.
 
 | Format | Preview                                                      | Text annotations                 |
 | ------ | ------------------------------------------------------------ | -------------------------------- |
@@ -308,6 +310,7 @@ Agents fetch updates on demand. Reading, replying and resolving leave your unrea
 Bibliotheca runs no model and calls none. You write the summary with the LLM of your choice: ask in its chat for a draft, such as “Let’s summarise the report on team size in my library”, change it together, and have it saved when you agree. You can go on from a saved summary later, also with another LLM. The client needs a token that may write comments, or an OAuth sign-in with `CLOUDFLARE_ACCESS_AGENT_WRITE_COMMENTS`.
 
 - `read_document` returns the text in parts of up to 36,000 characters, divided by page, chapter or heading, so that a book fits. The first part says in which part each chapter starts, so you can also ask for a summary of some chapters only. `get` also returns the original file and suits short documents only.
+- `link_to_passages` takes up to 50 quotes or names of sections and returns a private link to each, or says why one cannot be found. PDF pages can be linked too, even those of a scan.
 - `save_summary` takes an answer and up to seven key points, each with its own points below, three levels at most. Every point needs one to four quotes from the document. If a quote is not in the text exactly once, nothing is saved and the agent is told which one.
 - `get_summary` returns the saved summary. An artifact has one; saving replaces it.
 

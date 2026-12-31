@@ -7,13 +7,17 @@ export interface Reading {
   readAt: string;
 }
 
+/** What a link asks an opened document to show, named as in its address. */
+export const goals = ["comment", "summary", "quote", "page"] as const;
+export type Goal = Partial<Record<(typeof goals)[number] | "back", string>>;
+
 /** What the app reads instead of the server: the demo's samples or a saved copy. */
 export interface OfflineLibrary {
   label: string;
   readOnly: string;
   logo: string;
   read: (path: string) => unknown;
-  preview: (id: string, showSummary?: boolean) => string | Promise<string>;
+  preview: (id: string, goal?: Goal) => string | Promise<string>;
   /** Remembers where the reader is, until the server can be told. */
   keepReading?: (id: string, reading: Reading) => void;
   /** A page on the content origin that shows a preview isolated from this one. */
@@ -379,7 +383,7 @@ export async function savedLibrary(): Promise<OfflineLibrary | undefined> {
       // Reading here cannot tell the server, so nothing is marked as read.
       return { artifact: { ...artifact, unread: 0 }, comments, share: null };
     },
-    async preview(id, showSummary) {
+    async preview(id, goal) {
       const { artifact, threads, reading, summary } = find(id);
       const kept = await readReading(id);
       const html = await store<string | undefined>(
@@ -399,7 +403,8 @@ export async function savedLibrary(): Promise<OfflineLibrary | undefined> {
           reading:
             kept && kept.readAt > (reading?.readAt ?? "") ? kept : reading,
           summary,
-          showSummary,
+          goal,
+          libraryUrl: location.origin,
           saved: true,
         },
       });
