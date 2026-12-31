@@ -101,11 +101,30 @@ async function start() {
     sheets[index].style.height = sizes[index].height * scale + "px";
   }
 
-  // The page a jump asked for stays current while the view stays where the jump
-  // left it: short pages at the end cannot all reach the top.
-  let pinned: { page: number; at: number; entry?: HTMLElement } | null = null;
-  const held = () =>
-    pinned && Math.abs(scrollY - pinned.at) < 2 ? pinned : null;
+  /** How far down which page the top of the view is, as a share of the page. */
+  interface Spot {
+    page: number;
+    part: number;
+    /** Set by a jump: this page is current, also if others show more. */
+    jump?: true;
+    entry?: HTMLElement;
+  }
+  // Where the view was put last. Near the end, or before all pages have their
+  // size, it may not get there at once, so this counts until the reader moves on.
+  let put: (Spot & { at: number }) | null = null;
+  function held() {
+    // A window that grew taller moves the end of the document up by itself.
+    const { scrollHeight, clientHeight } = document.documentElement;
+    const at = Math.min(put?.at ?? 0, scrollHeight - clientHeight);
+    return Math.abs(scrollY - at) < 2 ? put : null;
+  }
+  function show(spot: Spot) {
+    const box = sheets[spot.page - 1].getBoundingClientRect();
+    const down = box.top + spot.part * box.height - bar.offsetHeight;
+    // Not `scrollBy`: while an iPhone turns, it moves by that much twice.
+    scrollTo(scrollX, Math.round(scrollY + down));
+    put = { ...spot, at: scrollY };
+  }
   /** The first page with something of it below the bar. */
   function uppermost() {
     const top = bar.offsetHeight;
@@ -118,10 +137,15 @@ async function start() {
     }
     return low + 1;
   }
+  function topmost(): Spot {
+    const page = uppermost();
+    const box = sheets[page - 1].getBoundingClientRect();
+    return { page, part: (bar.offsetHeight - box.top) / box.height };
+  }
   /** The page showing the most of itself; the first of several equals. */
   function current() {
-    const jumped = held();
-    if (jumped) return jumped.page;
+    const spot = held();
+    if (spot?.jump) return spot.page;
     const top = bar.offsetHeight;
     const first = uppermost() - 1;
     let page = first;
@@ -147,17 +171,10 @@ async function start() {
   }
 
   /** Changes page sizes without moving what the reader is looking at. */
-  function keeping(change: () => void, page = current()) {
-    const jumped = held();
-    const sheet = sheets[page - 1];
-    const before = sheet.getBoundingClientRect();
-    const part = (bar.offsetHeight - before.top) / before.height;
+  function keeping(change: () => void) {
+    const spot = held() ?? topmost();
     change();
-    const after = sheet.getBoundingClientRect();
-    scrollBy(0, after.top + part * after.height - bar.offsetHeight);
-    // A jump the reader has since scrolled away from stays forgotten.
-    if (jumped) jumped.at = scrollY;
-    else pinned = null;
+    show(spot);
   }
 
   /** Indices of the pages within `screens` screen heights of the view. */
@@ -246,8 +263,7 @@ async function start() {
   function goTo(page: number, offset = 0, entry?: HTMLElement) {
     const target = Math.min(count, Math.max(1, Math.round(page) || 1));
     const box = sheets[target - 1].getBoundingClientRect();
-    scrollTo(scrollX, scrollY + box.top + offset - bar.offsetHeight - 8);
-    pinned = { page: target, at: scrollY, entry };
+    show({ page: target, part: (offset - 8) / box.height, jump: true, entry });
     number.blur();
     report();
     void paint();
@@ -285,9 +301,7 @@ async function start() {
   let telling = false;
   function tell() {
     if (!telling) return;
-    const at = uppermost();
-    const box = sheets[at - 1].getBoundingClientRect();
-    const down = (bar.offsetHeight - box.top) / box.height;
+    const { page: at, part: down } = topmost();
     const part = Math.min(1, Math.max(0, down));
     document.dispatchEvent(
       new CustomEvent("bibliotheca:place", { detail: { at, part } }),
@@ -297,6 +311,7 @@ async function start() {
   addEventListener("scroll", () => {
     frame ||= requestAnimationFrame(() => {
       frame = 0;
+      if (!held()) put = null;
       report();
       void paint();
       tell();
@@ -304,9 +319,9 @@ async function start() {
   });
   let resized = 0;
   function refit() {
+    keeping(layout);
     clearTimeout(resized);
     resized = window.setTimeout(() => {
-      if (available() !== width) keeping(layout);
       report();
       void paint();
     }, 150);
@@ -360,10 +375,7 @@ async function start() {
     if (left && (left.at > 1 || left.part > 0)) {
       // It stands above the pages, which would move up when it goes.
       message.hidden = true;
-      const box = sheets[Math.min(count, left.at) - 1].getBoundingClientRect();
-      const down = box.top + left.part * box.height - bar.offsetHeight;
-      scrollTo(scrollX, scrollY + down);
-      pinned = null;
+      show({ page: Math.min(count, left.at), part: left.part });
     }
     telling = true;
     report();
@@ -380,14 +392,10 @@ async function start() {
   for (let page = 2; page <= count; page++) {
     const size = await sizeOf(page);
     if (size.width === first.width && size.height === first.height) continue;
-    // By the page at the top, which is also what the reader's place names.
-    keeping(
-      () => {
-        sizes[page - 1] = size;
-        measure(page - 1);
-      },
-      held() ? undefined : uppermost(),
-    );
+    keeping(() => {
+      sizes[page - 1] = size;
+      measure(page - 1);
+    });
     void paint();
   }
 }

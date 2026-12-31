@@ -180,6 +180,8 @@ export const annotationBridge = `<script>(() => {
     // passage matches on its own page only.
     const pages = root().hasAttribute("data-annotation-paged") ? [...root().children] : [];
     for (const annotation of annotations) highlight(annotation) || pages.some((page) => highlight(annotation, page));
+    // The highlights have cut the text up anew.
+    if (kept) remember();
     if (!focus) return;
     const marks = document.querySelectorAll('mark[data-artifact-annotation="' + CSS.escape(focus) + '"]');
     if (marks.length) {
@@ -207,9 +209,59 @@ export const annotationBridge = `<script>(() => {
   let moved = false, width = innerWidth;
   for (const type of ["wheel", "touchmove", "pointerdown", "keydown"])
     addEventListener(type, () => (moved = true), { capture: true, passive: true });
+
+  // At another width the text breaks elsewhere, so the line at the top is put
+  // back there. It is remembered until the view moves in some other way, so that
+  // turning a phone to and fro ends where it began. A paged viewer does its own.
+  let kept = null, keptAt = 0;
+  function remember() {
+    kept = null;
+    keptAt = scrollY;
+    if (scrollY <= 0 || root().hasAttribute("data-annotation-paged")) return;
+    const { left, right } = root().getBoundingClientRect();
+    const x = (Math.max(left, 0) + Math.min(right, innerWidth)) / 2;
+    let edge = 0;
+    for (let y = 1; !kept && y < innerHeight / 2; y += 8) {
+      const element = document.elementFromPoint(x, y);
+      // A bar that stands still at the top is where the text begins.
+      let still = element;
+      while (still && !/fixed|sticky/.test(getComputedStyle(still).position)) still = still.parentElement;
+      if (still) edge = still.getBoundingClientRect().bottom;
+      else if (element) kept = lineAt(element, x, y, edge);
+    }
+  }
+  /** The first letter of the line there, or how far down a picture it is. */
+  function lineAt(element, x, y, edge) {
+    const letter = (x, y) => {
+      const range = document.caretRangeFromPoint?.(x, y);
+      const text = range?.startContainer;
+      if (text?.nodeType !== Node.TEXT_NODE || !text.length) return;
+      range.setStart(text, Math.min(range.startOffset, text.length - 1));
+      range.setEnd(text, range.startOffset + 1);
+      const { top, bottom } = range.getBoundingClientRect();
+      return { target: range, part: 0, gap: top, bottom };
+    };
+    const box = element.getBoundingClientRect();
+    const found = letter(x, y);
+    if (!found) return element === root() || element.contains(root()) ? null : { target: element, part: (edge - box.top) / box.height, gap: edge };
+    // The first that can be read in full, not one cut off by the edge.
+    if (found.gap < edge - 2) return null;
+    const first = letter(box.left + 1, (found.gap + found.bottom) / 2);
+    return first && Math.abs(first.gap - found.gap) < 2 ? first : found;
+  }
+  function hold() {
+    const box = kept?.target.getBoundingClientRect();
+    // Not scrollBy: while an iPhone turns, it moves by that much twice.
+    if (box?.height) scrollTo({ top: scrollY + box.top + kept.part * box.height - kept.gap, behavior: "instant" });
+    keptAt = scrollY;
+  }
+  addEventListener("scroll", () => {
+    if (innerWidth === width && Math.abs(scrollY - keptAt) >= 2) remember();
+  });
   addEventListener("resize", () => {
     if (innerWidth !== width) moved = false;
     width = innerWidth;
+    hold();
   });
   document.addEventListener("bibliotheca:place", (event) => {
     parent.postMessage({ type: "bibliotheca:place", place: event.detail, screen: scrollY / innerHeight, moved }, "*");
