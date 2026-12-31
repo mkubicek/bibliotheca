@@ -11,6 +11,7 @@ import { ArtifactRepository } from "./artifacts.js";
 import { AgentSessions } from "./agent-permissions.js";
 import { SharingService } from "./sharing.js";
 import { ThreadedComments } from "./threads.js";
+import { ReadingPlaces } from "./reading-places.js";
 import { adminCsp, commonHeaders, errorHandler } from "./http.js";
 import { createAdminApi } from "./admin-routes.js";
 import { createContentApp } from "./content-routes.js";
@@ -28,6 +29,7 @@ export async function createApplication(config: AppConfig) {
   const sessions = new AgentSessions(database, config);
   const sharing = new SharingService(database, config, artifacts);
   const comments = new ThreadedComments(database, artifacts);
+  const places = new ReadingPlaces(database);
   const uploads = new ExecutorUploadService(database, config, artifacts);
   await uploads.initialize();
 
@@ -66,7 +68,7 @@ export async function createApplication(config: AppConfig) {
   });
   admin.use(
     "/api",
-    createAdminApi({ config, artifacts, sessions, sharing, comments }),
+    createAdminApi({ config, artifacts, sessions, sharing, comments, places }),
   );
   admin.use(
     "/mcp",
@@ -112,7 +114,13 @@ export async function createApplication(config: AppConfig) {
       .json({ error: { code: "not_found", message: "Not found" } }),
   );
 
-  const content = createContentApp({ config, artifacts, sharing, comments });
+  const content = createContentApp({
+    config,
+    artifacts,
+    sharing,
+    comments,
+    places,
+  });
   const agents = createAgentSignIn({ config, database, artifacts, comments });
 
   const adminHost = originHost(config.adminOrigin);
@@ -168,6 +176,7 @@ export async function createApplication(config: AppConfig) {
     sessions,
     sharing,
     comments,
+    places,
     uploads,
     setServer(value: Server) {
       server = value;

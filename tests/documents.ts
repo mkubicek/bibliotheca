@@ -58,6 +58,17 @@ export function chapteredEpub(form: "nav" | "ncx" | "none") {
     }),
   });
 }
+/** One chapter of these paragraphs. */
+export function book(paragraphs: string[]) {
+  return zip({
+    mimetype: "application/epub+zip",
+    "META-INF/container.xml":
+      '<container><rootfiles><rootfile full-path="package.opf"/></rootfiles></container>',
+    "package.opf":
+      '<package><manifest><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>',
+    "a.xhtml": `<html><body>${paragraphs.map((text) => `<p>${text}</p>`).join("")}</body></html>`,
+  });
+}
 export const docx = zip({
   "word/document.xml":
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Selectable annotation text</w:t></w:r></w:p></w:body></w:document>',
@@ -86,8 +97,16 @@ export function bookmarkedPdf(
 ) {
   return write(pages, bookmarks);
 }
+/** The same, with these heights instead of 200 for each page in turn. */
+export function unevenPdf(pages: string[], heights: number[]) {
+  return write(pages, [], heights);
+}
 
-function write(pages: string[], bookmarks: [string, number][]) {
+function write(
+  pages: string[],
+  bookmarks: [string, number][],
+  heights: number[] = [],
+) {
   const font = 3 + pages.length * 2;
   const outline = font + 1;
   const item = (i: number) => outline + 1 + i;
@@ -97,7 +116,7 @@ function write(pages: string[], bookmarks: [string, number][]) {
     ...pages.flatMap((line, i) => {
       const content = `BT /F 14 Tf 20 100 Td (${line}) Tj ET`;
       return [
-        `<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 200]/Resources<</Font<</F ${font} 0 R>>>>/Contents ${4 + i * 2} 0 R>>`,
+        `<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 ${heights[i] ?? 200}]/Resources<</Font<</F ${font} 0 R>>>>/Contents ${4 + i * 2} 0 R>>`,
         `<</Length ${content.length}>>stream\n${content}\nendstream`,
       ];
     }),

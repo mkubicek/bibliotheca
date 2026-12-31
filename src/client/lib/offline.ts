@@ -1,6 +1,12 @@
 import { renderShareShell } from "../../server/share-shell";
 import { currentTheme } from "@/lib/theme";
 
+/** Where the owner is in a document. See src/server/reading-places.ts. */
+export interface Reading {
+  place: object;
+  readAt: string;
+}
+
 /** What the app reads instead of the server: the demo's samples or a saved copy. */
 export interface OfflineLibrary {
   label: string;
@@ -8,6 +14,8 @@ export interface OfflineLibrary {
   logo: string;
   read: (path: string) => unknown;
   preview: (id: string) => string | Promise<string>;
+  /** Remembers where the reader is, until the server can be told. */
+  keepReading?: (id: string, reading: Reading) => void;
   /** A page on the content origin that shows a preview isolated from this one. */
   frameUrl?: string;
   download?: (id: string, revision: number) => string;
@@ -26,6 +34,7 @@ interface SavedArtifact {
   };
   comments: unknown[];
   threads: unknown[];
+  reading: Reading | null;
 }
 interface Manifest {
   frameUrl: string | null;
@@ -126,10 +135,73 @@ async function readLibrary(): Promise<SavedLibrary | undefined> {
   return read().catch(read);
 }
 
+export type Api = (path: string, options?: RequestInit) => Promise<unknown>;
 async function get<T>(path: string, signal: AbortSignal): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", signal });
   if (!response.ok) throw Error(`The server answered ${response.status}`);
   return response.json();
+}
+
+// Kept one by one beside the library, which is replaced as a whole.
+const readingKey = "reading:";
+const readReading = (id: string) =>
+  store<Reading | undefined>(
+    "library",
+    (saved) => saved.get(readingKey + id),
+    "readonly",
+  );
+/** The document stays readable if this one place cannot be kept. */
+export const keepReading = (id: string, reading: Reading) =>
+  void store("library", (saved) => saved.put(reading, readingKey + id)).catch(
+    () => {},
+  );
+/** Unless reading has gone on since the time given. */
+const forgetReading = (id: string, readAt?: string) =>
+  store<Reading | undefined>("library", (saved) => {
+    const request = saved.get(readingKey + id);
+    request.onsuccess = () => {
+      if (!readAt || request.result?.readAt === readAt)
+        saved.delete(readingKey + id);
+    };
+    return request;
+  });
+/** The documents read here that the server does not know about yet. */
+async function keptReadings() {
+  const keys = await store(
+    "library",
+    (saved) => saved.getAllKeys(),
+    "readonly",
+  );
+  return keys
+    .map(String)
+    .filter((key) => key.startsWith(readingKey))
+    .map((key) => key.slice(readingKey.length));
+}
+/**
+ * Tells the server what was read meanwhile. It keeps whatever is later. What it
+ * does not take now stays here for the next time.
+ */
+async function sendReadings(api: Api, signal: AbortSignal) {
+  const sent: [id: string, readAt: string][] = [];
+  for (const id of await keptReadings()) {
+    const reading = await readReading(id);
+    if (!reading) continue;
+    try {
+      await within(
+        20_000,
+        api(`/api/artifacts/${id}/reading-place`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(reading),
+          signal,
+        }),
+      );
+      sent.push([id, reading.readAt]);
+    } catch {
+      signal.throwIfAborted();
+    }
+  }
+  return sent;
 }
 
 let prepared: Promise<unknown> | undefined;
@@ -167,10 +239,21 @@ async function preparePages(frameUrl: string) {
  * Brings the copy on this device up to date. Resolves to how many artifacts did
  * not fit, or to null where the server cannot isolate saved documents.
  */
-export async function saveLibrary(signal: AbortSignal): Promise<number | null> {
+export async function saveLibrary(
+  api: Api,
+  signal: AbortSignal,
+): Promise<number | null> {
+  const sent = await sendReadings(api, signal);
   const manifest = await get<Manifest>("/api/offline", signal);
   const { frameUrl } = manifest;
-  if (!frameUrl) return null;
+  // Not before the copy here has them too, or a lost connection would undo them.
+  const forgetSent = async () => {
+    for (const [id, readAt] of sent) await forgetReading(id, readAt);
+  };
+  if (!frameUrl) {
+    await forgetSent();
+    return null;
+  }
   prepared ??= preparePages(frameUrl);
   await prepared.catch((error) => {
     prepared = undefined;
@@ -190,6 +273,7 @@ export async function saveLibrary(signal: AbortSignal): Promise<number | null> {
     await store("library", (saved) => saved.put(library, "current"));
   };
   await save();
+  await forgetSent();
 
   let left = room;
   let skipped = 0;
@@ -227,6 +311,9 @@ export async function saveLibrary(signal: AbortSignal): Promise<number | null> {
   for (const id of stored)
     if (!library.documents[String(id)])
       await store("documents", (saved) => saved.delete(id));
+  const known = new Set(library.artifacts.map(({ artifact }) => artifact.id));
+  for (const id of await keptReadings())
+    if (!known.has(id)) await forgetReading(id);
   return skipped;
 }
 
@@ -292,7 +379,8 @@ export async function savedLibrary(): Promise<OfflineLibrary | undefined> {
       return { artifact: { ...artifact, unread: 0 }, comments, share: null };
     },
     async preview(id) {
-      const { artifact, threads } = find(id);
+      const { artifact, threads, reading } = find(id);
+      const kept = await readReading(id);
       const html = await store<string | undefined>(
         "documents",
         (documents) => documents.get(id),
@@ -307,10 +395,13 @@ export async function savedLibrary(): Promise<OfflineLibrary | undefined> {
           comments: threads,
           theme: currentTheme(),
           document: html,
+          reading:
+            kept && kept.readAt > (reading?.readAt ?? "") ? kept : reading,
           saved: true,
         },
       });
     },
+    keepReading,
     signOut() {
       throw Error(needsConnection);
     },

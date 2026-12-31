@@ -25,10 +25,14 @@ function framePage(libraryOrigins: string[]): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>Saved artifact</title><style>html,body,iframe{display:block;width:100%;height:100%;margin:0;border:0;overflow:hidden}</style></head><body><script>(() => {
   "use strict";
   const say = (type) => parent.postMessage({ type }, "*");
+  let frame;
   addEventListener("message", (event) => {
+    // What the document's own frame reports, such as where the reader is.
+    if (frame && event.source === frame.contentWindow && event.data?.type === "bibliotheca:reading")
+      return parent.postMessage(event.data, "*");
     if (event.source !== parent || !${JSON.stringify(libraryOrigins)}.includes(event.origin)) return;
     if (event.data?.type !== "bibliotheca:offline-document" || typeof event.data.html !== "string") return;
-    const frame = document.createElement("iframe");
+    frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-scripts");
     frame.title = "Saved artifact";
     frame.srcdoc = event.data.html;

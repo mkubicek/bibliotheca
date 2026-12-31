@@ -9,7 +9,7 @@ import { UploadFields } from "@/components/UploadFields";
 import { fileDefaults, type Draft } from "@/lib/uploads";
 import { LoginForm } from "@/components/LoginForm";
 import { SavedPreview } from "@/components/SavedPreview";
-import type { OfflineLibrary } from "@/lib/offline";
+import type { Api, OfflineLibrary, Reading } from "@/lib/offline";
 import {
   useCallback,
   useEffect,
@@ -492,6 +492,7 @@ function RenameDialog({
 function PreviewDialog({
   offline,
   frameUrl,
+  onReading,
   artifact,
   url,
   onOpenChange,
@@ -499,12 +500,31 @@ function PreviewDialog({
   artifact: Artifact | null;
   offline: boolean;
   frameUrl?: string;
+  onReading: (reading: unknown) => void;
   url: string | null;
   onOpenChange: (value: boolean) => void;
 }) {
+  const content = useRef<HTMLDivElement>(null);
+  const page = frameUrl ?? (offline ? null : url);
+  useEffect(() => {
+    if (!page) return;
+    const { origin } = new URL(page);
+    const listen = (event: MessageEvent) => {
+      const frame = content.current?.querySelector("iframe");
+      if (event.source !== frame?.contentWindow || event.origin !== origin)
+        return;
+      if (event.data?.type === "bibliotheca:reading")
+        onReading(event.data.reading);
+    };
+    window.addEventListener("message", listen);
+    return () => window.removeEventListener("message", listen);
+  }, [page, onReading]);
   return (
     <Dialog open={Boolean(artifact && url)} onOpenChange={onOpenChange}>
-      <DialogContent className="h-dvh w-screen max-w-none gap-0 rounded-none border-0 p-0 shadow-none [&>button]:right-3 [&>button]:top-2 [&>button]:z-10 [&>button]:grid [&>button]:h-8 [&>button]:w-8 [&>button]:place-items-center [&>button]:bg-neutral-200 [&>button]:text-neutral-800 [&>button]:opacity-100 [&>button]:hover:bg-neutral-300">
+      <DialogContent
+        ref={content}
+        className="h-dvh w-screen max-w-none gap-0 rounded-none border-0 p-0 shadow-none [&>button]:right-3 [&>button]:top-2 [&>button]:z-10 [&>button]:grid [&>button]:h-8 [&>button]:w-8 [&>button]:place-items-center [&>button]:bg-neutral-200 [&>button]:text-neutral-800 [&>button]:opacity-100 [&>button]:hover:bg-neutral-300"
+      >
         <DialogTitle className="sr-only">Preview {artifact?.title}</DialogTitle>
         <DialogDescription className="sr-only">
           Content runs on the isolated content origin. HTML scripts receive no
@@ -1454,7 +1474,9 @@ function locationFolder() {
 interface Device {
   status: string;
   problem: string;
-  refreshed: () => Promise<void>;
+  refreshed: (api: Api) => Promise<void>;
+  /** In case the server does not hear of it. */
+  keepReading?: (id: string, reading: Reading) => void;
   /** Shows the saved copy, if the connection is gone and there is one. */
   start: (session: Promise<string>) => Promise<string | undefined>;
   unreachable: () => Promise<boolean>;
@@ -1650,8 +1672,8 @@ export default function App({
   // Every refresh sets the list anew, so the saved copy follows it.
   const refreshed = device?.refreshed;
   useEffect(() => {
-    if (auth === "authenticated") void refreshed?.();
-  }, [artifacts, auth, refreshed]);
+    if (auth === "authenticated") void refreshed?.(api);
+  }, [api, artifacts, auth, refreshed]);
   const detailGeneration = useRef(0);
   const refreshDetails = useCallback(async () => {
     if (!detailArtifact) return;
@@ -1761,6 +1783,15 @@ export default function App({
     setSortKey(key);
     setSortDirection(key === "updated" ? "descending" : "ascending");
   }
+
+  const reading = previewArtifact?.id;
+  const keepReading = useCallback(
+    (value: unknown) => {
+      if (reading)
+        (offline ?? device)?.keepReading?.(reading, value as Reading);
+    },
+    [offline, device, reading],
+  );
 
   const sortedArtifacts = useMemo(() => {
     const paths = new Map(folders.map((f) => [f.id, f.path]));
@@ -2438,6 +2469,7 @@ export default function App({
       <PreviewDialog
         offline={!!offline}
         frameUrl={offline?.frameUrl}
+        onReading={keepReading}
         artifact={previewArtifact}
         url={previewUrl}
         onOpenChange={(value) => {
@@ -2448,6 +2480,8 @@ export default function App({
             if (!offline) window.history.replaceState(null, "", url);
             setPreviewArtifact(null);
             setPreviewUrl(null);
+            // The copy on this device gets the comments and place from here.
+            if (device?.status) void refresh();
           }
         }}
       />

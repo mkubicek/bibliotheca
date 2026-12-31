@@ -21,6 +21,7 @@ import { shareShellHtml, shareShellScript } from "./share-shell.js";
 import { artifactPage } from "./artifact-page.js";
 import { registerOfflineFrame } from "./offline-frame.js";
 import { registerThreadRoutes } from "./thread-routes.js";
+import { registerReadingRoutes, type ReadingPlaces } from "./reading-places.js";
 import type { ThreadedComments } from "./threads.js";
 
 const sessionSchema = z.union([
@@ -107,12 +108,13 @@ export interface ContentRouterDependencies {
   artifacts: ArtifactRepository;
   sharing: SharingService;
   comments: ThreadedComments;
+  places: ReadingPlaces;
 }
 
 export function createContentApp(
   dependencies: ContentRouterDependencies,
 ): express.Application {
-  const { config, artifacts, sharing, comments } = dependencies;
+  const { config, artifacts, sharing, comments, places } = dependencies;
   const app = express();
   const commentIpLimiter = new FixedWindowRateLimiter(10, 60 * 1000);
   const commentSessionLimiter = new FixedWindowRateLimiter(6, 60 * 1000);
@@ -199,6 +201,7 @@ export function createContentApp(
       response.json({
         artifact: serializeArtifact(result.artifact),
         comments: comments.threads(result.artifact.id),
+        reading: places.get(result.artifact.id),
         canComment: false,
         // For the private link to a comment, which opens in the library.
         libraryUrl: config.adminOrigin.origin,
@@ -241,6 +244,10 @@ export function createContentApp(
         authorization.kind === "owner"
           ? comments.threads(authorization.artifact.id)
           : comments.list(authorization.artifact.id),
+      reading:
+        authorization.kind === "owner"
+          ? places.get(authorization.artifact.id)
+          : undefined,
       canComment:
         authorization.kind === "share" && authorization.commentsEnabled,
       csrfToken: sharing.contentCsrfToken(
@@ -408,6 +415,14 @@ export function createContentApp(
     app,
     sharing,
     comments,
+    requireOrigin(contentOrigins),
+    json,
+  );
+
+  registerReadingRoutes(
+    app,
+    sharing,
+    places,
     requireOrigin(contentOrigins),
     json,
   );

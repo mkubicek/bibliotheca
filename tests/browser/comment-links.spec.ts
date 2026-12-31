@@ -1,27 +1,6 @@
-import { test, expect, publish, pressComment } from "./fixtures";
+import { annotate, test, expect, publish } from "./fixtures";
 import { pdf } from "../documents";
 import type { Page } from "@playwright/test";
-
-async function annotate(owner: Page, text: string) {
-  const shell = owner.frameLocator('iframe[title="Preview Field notes"]');
-  await shell
-    .frameLocator("#preview")
-    .getByText(text)
-    .evaluate((element) => {
-      // A reader selects what is on screen.
-      element.scrollIntoView({ block: "center" });
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      const selection = getSelection()!;
-      selection.removeAllRanges();
-      selection.addRange(range);
-      element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-    });
-  await pressComment(shell);
-  await shell.getByPlaceholder("Add an annotation").fill("Look at " + text);
-  await shell.getByRole("button", { name: "Save annotation" }).click();
-  await expect(shell.getByText("Look at " + text)).toBeVisible();
-}
 
 async function copiedLink(owner: Page) {
   await owner.context().grantPermissions(["clipboard-read", "clipboard-write"]);
