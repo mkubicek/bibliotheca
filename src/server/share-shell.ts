@@ -152,7 +152,7 @@ export const shareShellScript = `(() => {
     }
     iframe.contentWindow.postMessage({
       type: "bibliotheca:annotations",
-      canAnnotate: Boolean(currentData?.previewGrants?.annotation),
+      canAnnotate: mayComment(),
       reveal: typeof reveal === "string" ? reveal : undefined,
       focus: linked?.id || currentComments.find((item) => item.id === focusComment)?.threadId || focusComment,
       // The passage looked up comes first: the frame takes a limited number.
@@ -211,7 +211,7 @@ export const shareShellScript = `(() => {
       openSource(value.id);
       return;
     }
-    if (value?.type !== "bibliotheca:selection" || !currentData?.previewGrants?.annotation) return;
+    if (value?.type !== "bibliotheca:selection" || !mayComment()) return;
     if (typeof value.quote !== "string" || typeof value.prefix !== "string" || typeof value.suffix !== "string" || value.quote.length < 1 || value.quote.length > 2000 || value.prefix.length > 200 || value.suffix.length > 200) return;
     pendingSelection = { quote: value.quote, prefix: value.prefix, suffix: value.suffix };
     document.getElementById("selectedQuote").textContent = value.quote;
@@ -390,32 +390,14 @@ export const shareShellScript = `(() => {
     renderSummary();
     if (data.summary && goal("summary") === "1") showPanel("summary");
     const annotationForm = document.getElementById("annotationForm");
-    if (data.previewGrants?.annotation) {
-      annotationForm.addEventListener("submit", async (event) => {
-        event.preventDefault();
+    if (mayComment())
+      submitWith(annotationForm, async () => {
         if (!pendingSelection) return;
-        const submit = annotationForm.querySelector("button[type=submit]");
-        submit.disabled = true;
-        const result = await fetch(slugPath + "/owner-annotations", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ grant: data.previewGrants.annotation, body: document.getElementById("annotationBody").value, annotation: pendingSelection }),
-        });
-        submit.disabled = false;
-        if (!result.ok) {
-          alert(result.status === 404
-            ? "The annotation permission expired or the artifact URL changed. Reopen the preview and try again."
-            : "Annotation could not be saved.");
-          return;
-        }
-        const created = (await result.json()).comment;
-        pendingSelection = null;
-        document.getElementById("annotationBody").value = "";
-        annotationForm.classList.add("hidden");
-        renderComments([...currentComments, created]);
+        const body = document.getElementById("annotationBody");
+        await write({ body: body.value, annotation: pendingSelection });
+        body.value = "";
+        closeAnnotationForm();
       });
-    }
     const form = document.getElementById("commentForm");
     if (sample) {
       // The owner's saved copy has no use for the guests' form.

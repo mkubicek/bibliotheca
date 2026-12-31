@@ -20,6 +20,7 @@ import {
 } from "./artifacts.js";
 import { FixedWindowRateLimiter, type AdminSession } from "./auth.js";
 import { tokenAccessLevels, type AgentSessions } from "./agent-permissions.js";
+import { annotationSchema } from "./content-routes.js";
 import { readingSchema, type ReadingPlaces } from "./reading-places.js";
 import type { Summaries } from "./summaries.js";
 import type { ThreadedComments } from "./threads.js";
@@ -60,7 +61,16 @@ const folderSchema = z
     parentId: z.string().uuid().nullable().optional(),
   })
   .strict();
-const commentSchema = z.object({ body: z.string() }).strict();
+const commentSchema = z
+  .object({
+    body: z.string(),
+    // From the installed app, for what was written without a connection.
+    id: z.string().uuid().optional(),
+    threadId: z.string().uuid().optional(),
+    annotation: annotationSchema.optional(),
+    version: z.iso.datetime().optional(),
+  })
+  .strict();
 
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
@@ -551,16 +561,28 @@ export function createAdminApi(
     response.status(204).end();
   });
 
-  router.post("/artifacts/:id/comments", (request, response) => {
-    const { body } = parse(commentSchema, request.body);
-    response.status(201).json({
-      comment: comments.add(
-        routeParameter(request.params.id),
-        "owner",
-        "Owner",
-        body,
-      ),
-    });
+  router.post("/artifacts/:id/comments", async (request, response) => {
+    const { body, id, threadId, annotation, version } = parse(
+      commentSchema,
+      request.body,
+    );
+    const artifactId = routeParameter(request.params.id);
+    if (threadId) {
+      comments.reply(artifactId, threadId, { type: "owner" }, body, false, id);
+      response.status(204).end();
+      return;
+    }
+    const comment = comments.add(
+      artifactId,
+      "owner",
+      "Owner",
+      body,
+      annotation,
+      { id, version },
+    );
+    if (comment.annotation?.detached)
+      await artifacts.moveLateComments(artifacts.getArtifact(artifactId)!);
+    response.status(201).json({ comment });
   });
 
   router.delete("/comments/:id", (request, response) => {

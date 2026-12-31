@@ -612,10 +612,16 @@ export class CommentRepository {
     displayNameValue: string,
     bodyValue: string,
     annotationValue?: { quote: string; prefix: string; suffix: string },
+    /** Its ID, if the sender chose one, and the version it was written on. */
+    sent: { id?: string; version?: string } = {},
   ): CommentRecord {
     const artifact = this.artifacts.getArtifact(artifactId);
     if (!artifact)
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
+    // Sent again, because the answer to the first time was lost.
+    const known =
+      sent.id && this.list(artifactId).find(({ id }) => id === sent.id);
+    if (known) return known;
     const displayName = displayNameValue.trim();
     const body = bodyValue.trim();
     if (displayName.length < 1 || displayName.length > 80)
@@ -646,7 +652,8 @@ export class CommentRepository {
         "invalid_annotation",
         "Annotation selection is invalid",
       );
-    const id = randomUUID();
+    const id = sent.id ?? randomUUID();
+    const version = sent.version ?? artifact.updatedAt;
     const createdAt = new Date().toISOString();
     this.database
       .prepare(
@@ -665,7 +672,7 @@ export class CommentRepository {
         annotation?.quote ?? null,
         annotation?.prefix ?? null,
         annotation?.suffix ?? null,
-        annotation ? artifact.updatedAt : null,
+        annotation ? version : null,
         createdAt,
       );
     return mapComment(
@@ -678,7 +685,7 @@ export class CommentRepository {
         annotation_quote: annotation?.quote ?? null,
         annotation_prefix: annotation?.prefix ?? null,
         annotation_suffix: annotation?.suffix ?? null,
-        annotation_version: annotation ? artifact.updatedAt : null,
+        annotation_version: annotation ? version : null,
         created_at: createdAt,
       },
       artifact.updatedAt,

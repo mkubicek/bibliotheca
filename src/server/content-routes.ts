@@ -40,17 +40,19 @@ const httpFrameSchema = z.union([
   previewRenderSchema,
   z.object({ csrfToken: z.string().length(43) }).strict(),
 ]);
+export const annotationSchema = z
+  .object({
+    quote: z.string().min(1).max(2000),
+    prefix: z.string().max(200),
+    suffix: z.string().max(200),
+  })
+  .strict();
 const ownerAnnotationSchema = z
   .object({
     grant: z.string().min(20).max(200),
+    id: z.string().uuid().optional(),
     body: z.string().min(1).max(5000),
-    annotation: z
-      .object({
-        quote: z.string().min(1).max(2000),
-        prefix: z.string().max(200),
-        suffix: z.string().max(200),
-      })
-      .strict(),
+    annotation: annotationSchema,
   })
   .strict();
 
@@ -489,6 +491,7 @@ export function createContentApp(
           "Owner",
           input.body,
           input.annotation,
+          { id: input.id },
         ),
       });
     },

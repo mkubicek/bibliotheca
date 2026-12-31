@@ -27,13 +27,14 @@ function framePage(libraryOrigins: string[]): string {
   const say = (type) => parent.postMessage({ type }, "*");
   let frame;
   addEventListener("message", (event) => {
-    // Where the reader is, and a pressed link into the library.
-    if (frame && event.source === frame.contentWindow && ["bibliotheca:reading", "bibliotheca:link"].includes(event.data?.type))
-      return parent.postMessage(event.data, "*");
+    // Where the reader is, what they wrote, and a pressed link into the library.
+    if (frame && event.source === frame.contentWindow && ["bibliotheca:reading", "bibliotheca:comment", "bibliotheca:link"].includes(event.data?.type))
+      return parent.postMessage(event.data, "*", event.ports);
     if (event.source !== parent || !${JSON.stringify(libraryOrigins)}.includes(event.origin)) return;
     if (event.data?.type !== "bibliotheca:offline-document" || typeof event.data.html !== "string") return;
     frame = document.createElement("iframe");
-    frame.setAttribute("sandbox", "allow-scripts");
+    // Its comment forms are read by its script; the policy lets none be sent.
+    frame.setAttribute("sandbox", "allow-scripts allow-forms");
     frame.title = "Saved artifact";
     frame.srcdoc = event.data.html;
     document.body.replaceChildren(frame);

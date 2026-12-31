@@ -11,6 +11,7 @@ const actionSchema = z.discriminatedUnion("action", [
     .object({
       action: z.literal("reply"),
       grant,
+      id: id.optional(),
       threadId: id,
       body: z.string().min(1).max(5000),
     })
@@ -51,6 +52,8 @@ export function registerThreadRoutes(
         input.threadId,
         { type: "owner" },
         input.body,
+        false,
+        input.id,
       );
     else if (input.action === "resolve")
       comments.resolve(artifact.id, input.threadId, input.resolved);
