@@ -28,6 +28,7 @@
 > - **Markdown shows code and quotes as written.** In code, `a < b` appeared as `a &lt; b`, and a quoted passage stayed plain text behind its `>`. [PR #27](https://github.com/mkubicek/bibliotheca/pull/27) · Upstream: not proposed
 > - **Jump from a link straight to a passage.** A link could only open a document at its start, and a reference in a summary could not be pressed; now it opens the book, PDF or page at the very words, with a way back. [PR #28](https://github.com/mkubicek/bibliotheca/pull/28), fixed in [PR #31](https://github.com/mkubicek/bibliotheca/pull/31) · Upstream: not proposed
 > - **Turn the phone and keep your line.** At another width the text breaks elsewhere, and on an iPhone you landed pages away; the line at the top now stays there, in every kind of document. [PR #30](https://github.com/mkubicek/bibliotheca/pull/30) · Upstream: not proposed
+> - **Comment without a connection.** On a plane you could read but not write down what you thought, and a comment sent in a tunnel was lost; the installed app now keeps both and sends them later. [PR #32](https://github.com/mkubicek/bibliotheca/pull/32) · Upstream: not proposed
 
 <!-- Every pull request adds one line to the list above:
 > - **What you can now do.** Why it was needed. [PR #n](url) · Upstream: [PR](url), not proposed, or not suitable
@@ -121,13 +122,14 @@ Prefer static, escaped HTML for text readers. The host supplies the annotation b
 
 ## Reading without a connection
 
-On an iPhone, open the library in Safari, choose **Share → Add to Home Screen** and open it from there once. The header says **Ready offline** when your folders, documents and comments are on the phone. Without a connection the app then opens that copy, marked **Offline**: you can browse, search titles, open documents and read their comments and summaries. Changing anything, commenting included, needs a connection.
+On an iPhone, open the library in Safari, choose **Share → Add to Home Screen** and open it from there once. The header says **Ready offline** when your folders, documents and comments are on the phone. Without a connection the app then opens that copy, marked **Offline**: you can browse, search titles, open documents, read their summaries, and comment and reply. Changing anything else needs a connection, and so does resolving or deleting a comment.
 
 - The app opens the copy when the server does not answer within a few seconds, and tries again every 15 seconds. If it can open neither, it says why.
 - The copy is updated while the app is open. iOS does not let a web app do this in the background, so open it once before you leave.
 - Where you stop reading is kept on the phone and passed on when the app next has a connection. The place you read last counts.
+- A comment written without a connection is kept on the phone, marked **Not sent yet**, and sent when the app is next open with one, also after it was closed or your sign-in expired. The same happens to a comment or reply in an open document when the connection goes. It carries the time it arrives. If the document was replaced meanwhile, the comment moves to the new version like any other. If the document or the thread was deleted, it goes too.
 - The newest artifacts are kept first, up to about 300 MB. Older ones are listed but cannot be opened offline.
-- Only the installed app keeps a copy; a browser tab does not. **Sign out** deletes it from the phone.
+- Only the installed app keeps a copy; a browser tab does not. **Sign out** deletes it from the phone, with any comment not sent yet.
 - A saved document stays as isolated as a served one: it opens in a sandboxed frame on `CONTENT_ORIGIN`, without access to the library or the network. An installation with a single origin has no such place, so it saves nothing.
 - Service workers need HTTPS, or `localhost`.
 

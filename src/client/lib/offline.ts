@@ -7,6 +7,21 @@ export interface Reading {
   readAt: string;
 }
 
+/** What the owner writes: a comment, on a passage or not, or a reply. */
+export interface Comment {
+  /** Chosen here, so that sending it twice does not save it twice. */
+  id: string;
+  body: string;
+  threadId?: string;
+  annotation?: { quote: string; prefix: string; suffix: string };
+  /** The version of the document the passage was taken from. */
+  version?: string;
+}
+interface KeptComment extends Comment {
+  artifactId: string;
+  createdAt: string;
+}
+
 /** What a link asks an opened document to show, named as in its address. */
 export const goals = ["comment", "summary", "quote", "page"] as const;
 export type Goal = Partial<Record<(typeof goals)[number] | "back", string>>;
@@ -20,6 +35,8 @@ export interface OfflineLibrary {
   preview: (id: string, goal?: Goal) => string | Promise<string>;
   /** Remembers where the reader is, until the server can be told. */
   keepReading?: (id: string, reading: Reading) => void;
+  /** Keeps a comment until it can be sent. Resolves once it is stored. */
+  keepComment?: (id: string, comment: Comment) => Promise<unknown>;
   /** A page on the content origin that shows a preview isolated from this one. */
   frameUrl?: string;
   download?: (id: string, revision: number) => string;
@@ -36,8 +53,8 @@ interface SavedArtifact {
     sha256: string;
     updatedAt: string;
   };
-  comments: unknown[];
-  threads: unknown[];
+  comments: { id: string }[];
+  threads: { id: string }[];
   reading: Reading | null;
   summary: object | null;
 }
@@ -52,7 +69,10 @@ interface SavedLibrary extends Manifest {
   frameUrl: string;
   logo: string;
   /** Which version of each document is stored. The pages are kept apart. */
-  documents: Record<string, { key: string; hash: string; size: number }>;
+  documents: Record<
+    string,
+    { key: string; hash: string; size: number; version?: string }
+  >;
 }
 
 // Characters of saved pages, newest first. A phone also holds other things.
@@ -209,6 +229,73 @@ async function sendReadings(api: Api, signal: AbortSignal) {
   return sent;
 }
 
+const commentKey = "comment:";
+export async function keepComment(artifactId: string, comment: Comment) {
+  // The server refuses it, so it would stay here for good.
+  if (!comment.body.trim()) throw Error("The comment is empty");
+  const createdAt = new Date().toISOString();
+  const kept: KeptComment = { ...comment, artifactId, createdAt };
+  await store("library", (saved) => saved.put(kept, commentKey + comment.id));
+}
+/** The comments written here that may not have reached the server, in order. */
+async function keptComments(): Promise<KeptComment[]> {
+  const kept = await store<KeptComment[]>(
+    "library",
+    (saved) => saved.getAll(IDBKeyRange.bound(commentKey, commentKey + "~")),
+    "readonly",
+  );
+  return kept.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+/** Resolves to those it tried. What is not taken now stays for the next time. */
+async function sendComments(api: Api, signal: AbortSignal) {
+  const kept = await keptComments();
+  for (const comment of kept)
+    await within(
+      20_000,
+      api(`/api/artifacts/${comment.artifactId}/comments`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...comment,
+          artifactId: undefined,
+          createdAt: undefined,
+        }),
+        signal,
+      }),
+    ).catch(() => signal.throwIfAborted());
+  return kept;
+}
+/**
+ * Those the server has by now, and those whose document or thread is gone. Only
+ * a comment older than the manifest can be judged by what is missing there.
+ */
+async function forgetComments(tried: KeptComment[], { artifacts }: Manifest) {
+  for (const { id, artifactId, threadId } of tried) {
+    const threads = artifacts.find(
+      ({ artifact }) => artifact.id === artifactId,
+    )?.threads;
+    const has = (wanted: string) => threads?.some(({ id }) => id === wanted);
+    if (!threads || has(id) || (threadId && !has(threadId)))
+      await store("library", (saved) => saved.delete(commentKey + id));
+  }
+}
+/** The comments of a document, with those that were not sent yet. */
+async function withKept(artifactId: string, comments: { id: string }[]) {
+  const kept = (await keptComments()).filter(
+    (comment) =>
+      comment.artifactId === artifactId &&
+      !comments.some(({ id }) => id === comment.id),
+  );
+  return [
+    ...comments,
+    ...kept.map((comment) => ({
+      ...comment,
+      displayName: "Owner",
+      pending: true,
+    })),
+  ];
+}
+
 let prepared: Promise<unknown> | undefined;
 /** Both origins store the page they need to open without a connection. */
 async function preparePages(frameUrl: string) {
@@ -249,11 +336,13 @@ export async function saveLibrary(
   signal: AbortSignal,
 ): Promise<number | null> {
   const sent = await sendReadings(api, signal);
+  const tried = await sendComments(api, signal);
   const manifest = await get<Manifest>("/api/offline", signal);
   const { frameUrl } = manifest;
   // Not before the copy here has them too, or a lost connection would undo them.
   const forgetSent = async () => {
     for (const [id, readAt] of sent) await forgetReading(id, readAt);
+    await forgetComments(tried, manifest);
   };
   if (!frameUrl) {
     await forgetSent();
@@ -301,10 +390,12 @@ export async function saveLibrary(
       );
       if (html !== undefined)
         await store("documents", (saved) => saved.put(html, artifact.id));
-      document = { key, hash, size: html?.length ?? document.size };
+      const version = artifact.updatedAt;
+      document = { key, hash, size: html?.length ?? document.size, version };
       library.documents[artifact.id] = document;
       await save();
     }
+    document.version = artifact.updatedAt;
     left -= document.size;
   }
   await save();
@@ -358,7 +449,7 @@ export async function savedLibrary(): Promise<OfflineLibrary | undefined> {
     readOnly: needsConnection,
     logo: saved.logo,
     frameUrl: saved.frameUrl,
-    read(path) {
+    async read(path) {
       const { pathname, searchParams } = new URL(path, location.origin);
       if (pathname === "/api/folders") return { folders: saved.folders };
       if (pathname === "/api/artifacts") {
@@ -381,7 +472,14 @@ export async function savedLibrary(): Promise<OfflineLibrary | undefined> {
       if (kind !== "artifacts" || !id || more) throw Error(needsConnection);
       const { artifact, comments } = find(id);
       // Reading here cannot tell the server, so nothing is marked as read.
-      return { artifact: { ...artifact, unread: 0 }, comments, share: null };
+      return {
+        artifact: { ...artifact, unread: 0 },
+        // Replies are shown in the document, as for those that were sent.
+        comments: (await withKept(id, comments)).filter(
+          (comment) => !("threadId" in comment),
+        ),
+        share: null,
+      };
     },
     async preview(id, goal) {
       const { artifact, threads, reading, summary } = find(id);
@@ -396,8 +494,12 @@ export async function savedLibrary(): Promise<OfflineLibrary | undefined> {
       return renderShareShell({
         logo: saved.logo,
         data: {
-          artifact,
-          comments: threads,
+          // The document may still be the version before the newest one.
+          artifact: {
+            ...artifact,
+            updatedAt: saved.documents[id]?.version ?? artifact.updatedAt,
+          },
+          comments: await withKept(id, threads),
           theme: currentTheme(),
           document: html,
           reading:
@@ -410,6 +512,7 @@ export async function savedLibrary(): Promise<OfflineLibrary | undefined> {
       });
     },
     keepReading,
+    keepComment,
     signOut() {
       throw Error(needsConnection);
     },

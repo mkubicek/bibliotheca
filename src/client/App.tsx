@@ -13,6 +13,7 @@ import {
   goals,
   type Api,
   type Goal,
+  type Comment,
   type OfflineLibrary,
   type Reading,
 } from "@/lib/offline";
@@ -117,6 +118,8 @@ interface CommentRecord {
   replies?: number;
   needsDecision?: boolean;
   resolved?: boolean;
+  /** Written on this device and not sent yet. */
+  pending?: boolean;
 }
 interface ShareDetails {
   expiresAt: string | null;
@@ -513,6 +516,7 @@ function PreviewDialog({
   offline,
   frameUrl,
   onReading,
+  onComment,
   previews,
   problem,
   onLink,
@@ -524,6 +528,7 @@ function PreviewDialog({
   offline: boolean;
   frameUrl?: string;
   onReading: (id: string, reading: unknown) => void;
+  onComment: (id: string, comment: Comment) => Promise<unknown>;
   onLink: (search: unknown, from: number) => unknown;
   onBack: () => void;
   onClose: () => void;
@@ -546,10 +551,15 @@ function PreviewDialog({
         onLink(event.data.search, key);
       if (event.data?.type === "bibliotheca:reading")
         onReading(artifact.id, event.data.reading);
+      if (event.data?.type === "bibliotheca:comment")
+        onComment(artifact.id, event.data.comment).then(
+          () => event.ports[0]?.postMessage(true),
+          () => event.ports[0]?.postMessage(false),
+        );
     };
     window.addEventListener("message", listen);
     return () => window.removeEventListener("message", listen);
-  }, [onLink, onReading, origin, previews]);
+  }, [onComment, onLink, onReading, origin, previews]);
   return (
     <Dialog open={Boolean(top)} onOpenChange={(value) => !value && onClose()}>
       <DialogContent className="h-dvh w-screen max-w-none gap-0 rounded-none border-0 p-0 shadow-none [&>button]:top-2 [&>button]:z-10 [&>button]:grid [&>button]:h-8 [&>button]:w-8 [&>button]:place-items-center [&>button]:bg-neutral-200 [&>button]:text-neutral-800 [&>button]:opacity-100 [&>button]:hover:bg-neutral-300 [&>button:last-of-type]:right-3">
@@ -821,6 +831,7 @@ function deletionWarning({ replies, needsDecision }: CommentRecord) {
 
 function CommentsDialog({
   readOnly,
+  keep,
   artifact,
   details,
   open,
@@ -830,6 +841,8 @@ function CommentsDialog({
   confirm,
 }: {
   readOnly: boolean;
+  /** Takes a comment where the server cannot. */
+  keep?: (id: string, comment: Comment) => Promise<unknown>;
   artifact: Artifact | null;
   details: ArtifactDetails | null;
   open: boolean;
@@ -845,11 +858,13 @@ function CommentsDialog({
     event.preventDefault();
     setBusy(true);
     try {
-      await api(`/api/artifacts/${artifact!.id}/comments`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ body }),
-      });
+      if (keep) await keep(artifact!.id, { id: crypto.randomUUID(), body });
+      else
+        await api(`/api/artifacts/${artifact!.id}/comments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ body }),
+        });
       setBody("");
       await refreshDetails();
     } finally {
@@ -876,6 +891,9 @@ function CommentsDialog({
                   · {new Date(comment.createdAt).toLocaleString()}
                   {comment.resolved && (
                     <strong className="ml-2">Resolved</strong>
+                  )}
+                  {comment.pending && (
+                    <strong className="ml-2">Not sent yet</strong>
                   )}
                 </span>
                 <Button
@@ -947,7 +965,7 @@ function CommentsDialog({
           Owner comment
           <textarea
             className="field"
-            disabled={readOnly}
+            disabled={readOnly && !keep}
             value={body}
             onChange={(event) => setBody(event.target.value)}
             maxLength={5000}
@@ -955,7 +973,7 @@ function CommentsDialog({
           />
         </label>
         <DialogFooter>
-          <Button disabled={busy || readOnly}>Post as owner</Button>
+          <Button disabled={busy || (readOnly && !keep)}>Post as owner</Button>
         </DialogFooter>
       </form>
     </FormDialog>
@@ -1537,6 +1555,7 @@ interface Device {
   problem: string;
   refreshed: (api: Api) => Promise<void>;
   keepReading?: (id: string, reading: Reading) => void;
+  keepComment?: (id: string, comment: Comment) => Promise<unknown>;
   /** Shows the saved copy, if the connection is gone and there is one. */
   start: (session: Promise<string>) => Promise<string | undefined>;
   unreachable: () => Promise<boolean>;
@@ -1880,6 +1899,14 @@ export default function App({
   const keepReading = useCallback(
     (id: string, reading: unknown) =>
       (offline ?? device)?.keepReading?.(id, reading as Reading),
+    [offline, device],
+  );
+  const keepComment = useCallback(
+    async (id: string, comment: Comment) => {
+      const keep = (offline ?? device)?.keepComment;
+      if (!keep) throw Error("Only the installed app keeps comments");
+      await keep(id, comment);
+    },
     [offline, device],
   );
 
@@ -2572,6 +2599,7 @@ export default function App({
         offline={!!offline}
         frameUrl={offline?.frameUrl}
         onReading={keepReading}
+        onComment={keepComment}
         previews={previews}
         problem={notice}
         onLink={openLink}
@@ -2597,6 +2625,7 @@ export default function App({
       />
       <CommentsDialog
         readOnly={!!offline}
+        keep={offline?.keepComment}
         artifact={detailArtifact}
         details={details}
         open={detailMode === "comments"}

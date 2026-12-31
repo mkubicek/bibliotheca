@@ -59,6 +59,30 @@ export function drop(origin: string, path: string): () => void {
   };
 }
 
+/**
+ * Holds back the next answer for this path once it is made. Not `page.route`,
+ * which WebKit does not apply to a page with a service worker.
+ */
+export function holdAnswer(origin: string, path: string) {
+  const server = servers.get(origin)!;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const made = new Promise<void>((resolve) => {
+    const watch: RequestListener = (request, response) => {
+      if (request.url !== path) return;
+      server.off("request", watch);
+      const end = response.end.bind(response) as (...rest: unknown[]) => void;
+      response.end = (...rest: unknown[]) => {
+        resolve();
+        void released.then(() => end(...rest));
+        return response;
+      };
+    };
+    server.prependListener("request", watch);
+  });
+  return { made, release };
+}
+
 /** Answers like a proxy whose sign-in expired. Returns where it sends people. */
 export function demandSignIn(origin: string): string {
   const server = servers.get(origin)!;

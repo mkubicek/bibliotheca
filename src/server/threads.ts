@@ -132,9 +132,12 @@ export class ThreadedComments extends CommentRepository {
     author: Author,
     body: string,
     needsDecision = false,
+    id: string = randomUUID(),
   ): string {
     this.requireThread(artifactId, threadId);
-    const id = randomUUID();
+    // Sent again, because the answer to the first time was lost.
+    if (this.store.prepare("SELECT 1 FROM thread_entries WHERE id = ?").get(id))
+      return id;
     this.store.transaction(() => {
       this.insert(id, artifactId, threadId, author, body);
       if (author.type === "owner" || needsDecision)

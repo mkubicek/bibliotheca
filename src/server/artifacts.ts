@@ -675,17 +675,30 @@ export class ArtifactRepository {
       throw error;
     }
     const replaced = this.getArtifact(id)!;
+    await this.moveComments(
+      { artifact: replaced, searchText: detected.searchText },
+      file.contents,
+      { artifact: current, searchText: previousText ?? "" },
+    );
+    return replaced;
+  }
+
+  private async moveComments(
+    ...revision: Parameters<NonNullable<typeof this.onRevision>>
+  ) {
     try {
-      await this.onRevision?.(
-        { artifact: replaced, searchText: detected.searchText },
-        file.contents,
-        { artifact: current, searchText: previousText ?? "" },
-      );
+      await this.onRevision?.(...revision);
     } catch (error) {
       // The revision is saved; its comments stay detached.
       console.warn("Could not move comments to the new revision:", error);
     }
-    return replaced;
+  }
+
+  /** For a comment that arrives later than the revision after its own. */
+  async moveLateComments(artifact: ArtifactRecord): Promise<void> {
+    const version = { artifact, searchText: "" };
+    const contents = await this.readArtifactFile(artifact);
+    await this.moveComments(version, contents, version);
   }
 
   async readArtifactFile(artifact: ArtifactRecord): Promise<Buffer> {
