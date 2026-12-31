@@ -242,8 +242,13 @@ export function createContentApp(
     if (!authorization) return;
     const sessionToken = request.cookies?.[contentCookieName] as string;
     response.vary("Cookie");
+    const artifact = serializeArtifact(authorization.artifact);
     response.json({
-      artifact: serializeArtifact(authorization.artifact),
+      // Where it is in the library is nothing a guest needs to know.
+      artifact:
+        authorization.kind === "owner"
+          ? artifact
+          : { ...artifact, folderId: undefined, folderName: undefined },
       // Guests get upstream's flat list, which holds no replies or agent notes.
       comments:
         authorization.kind === "owner"

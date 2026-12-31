@@ -574,25 +574,27 @@ export class ArtifactRepository {
     return this.getArtifact(id)!;
   }
 
-  // For agents: they say what they read, and whether guests may see the result.
-  assertReplaceable(
+  /**
+   * For everything that comes with a token. Guests see a shared document, so only
+   * the owner changes it, in the library.
+   */
+  assertChangeable(
     id: string,
-    expectedRevision: number,
-    allowShared = false,
+    expectedRevision: number | null = null,
   ): ArtifactRecord {
     const current = this.getArtifact(id);
     if (!current)
       throw new ArtifactError("artifact_not_found", "Artifact not found", 404);
-    if (current.revision !== expectedRevision)
+    if (expectedRevision !== null && current.revision !== expectedRevision)
       throw new ArtifactError(
         "stale_revision",
         `The artifact is at revision ${current.revision}, not ${expectedRevision}. Read it again before replacing it.`,
         409,
       );
-    if (current.shared && !allowShared)
+    if (current.shared)
       throw new ArtifactError(
         "artifact_shared",
-        "Guests with the link would see this revision. Ask the owner, then set allowShared.",
+        "Guests can see this artifact, so only its owner can change it. Ask them to stop sharing it first.",
         409,
       );
     return current;
