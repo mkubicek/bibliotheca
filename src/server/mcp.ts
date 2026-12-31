@@ -103,6 +103,8 @@ const checksum = z
   .regex(/^[A-Fa-f0-9]{64}$/)
   .optional()
   .describe("SHA-256 of the file, to check that it arrived unchanged");
+const whileShared =
+  "Refused while a guest link is active: then only the owner can do this, in the library, or stop sharing first.";
 const sandboxNote =
   " The PUT normally needs this connection's own credential. A sandbox without it, as in claude.ai, makes a secret for this one upload. Run `openssl rand -hex 32 > secret; printf %s \"$(cat secret)\" | sha256sum | cut -c1-64` and pass the result as uploadSecretSha256. The file's sha256 and sizeBytes come from `sha256sum FILE | cut -c1-64; wc -c < FILE`. Then send it with `curl -sS --fail-with-body -X PUT --data-binary @FILE -H 'Content-Type: application/octet-stream' -H \"Authorization: Bearer bibup_$(cat secret)\" UPLOAD_URL`. If the sandbox cannot connect, ask the owner to allow the upload host in their network settings and start a new chat.";
 const secretDigest = z
@@ -287,7 +289,8 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Rename artifact",
       description:
-        "Update an artifact's title and/or slug without changing its contents or revision history.",
+        "Update an artifact's title and/or slug without changing its contents or revision history. " +
+        whileShared,
       inputSchema: {
         id: z.string().uuid(),
         title: z.string().min(1).max(200).optional(),
@@ -302,6 +305,7 @@ function createServer(dependencies: McpDependencies): McpServer {
           "Provide a title or slug",
         );
       try {
+        artifacts.assertChangeable(id);
         const artifact = artifacts.updateArtifact(id, { title, slug });
         return result({ artifact: serializeArtifact(artifact) });
       } catch (error) {
@@ -388,7 +392,8 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Prepare artifact replacement",
       description:
-        "Prepare an idempotent PUT that creates a new revision of an existing artifact. The existing slug and URL remain unchanged." +
+        "Prepare an idempotent PUT that creates a new revision of an existing artifact. The existing slug and URL remain unchanged. " +
+        whileShared +
         sandboxNote,
       inputSchema: {
         id: z.string().uuid(),
@@ -404,12 +409,6 @@ function createServer(dependencies: McpDependencies): McpServer {
           .optional()
           .describe(
             "The revision you based this on. Required with uploadSecretSha256.",
-          ),
-        allowShared: z
-          .boolean()
-          .optional()
-          .describe(
-            "With expectedRevision: required if a guest link is active. Ask the owner first.",
           ),
       },
     },
@@ -492,7 +491,8 @@ function createServer(dependencies: McpDependencies): McpServer {
     {
       title: "Replace artifact with text",
       description:
-        "Save HTML or Markdown as the next revision of an existing artifact. The URL stays, and comments follow their text.",
+        "Save HTML or Markdown as the next revision of an existing artifact. The URL stays, and comments follow their text. " +
+        whileShared,
       inputSchema: {
         id: z.string().uuid(),
         content: textContent,
@@ -503,18 +503,11 @@ function createServer(dependencies: McpDependencies): McpServer {
           .describe("The revision you based this on, from get or get_metadata"),
         filename: z.string().min(1).max(255).optional(),
         sha256: checksum,
-        allowShared: z
-          .boolean()
-          .optional()
-          .describe(
-            "Required if a guest link is active, because guests see the new revision. Ask the owner first.",
-          ),
       },
     },
-    async ({ id, expectedRevision, allowShared, ...input }) => {
+    async ({ id, expectedRevision, ...input }) => {
       try {
-        const check = () =>
-          artifacts.assertReplaceable(id, expectedRevision, allowShared);
+        const check = () => artifacts.assertChangeable(id, expectedRevision);
         const filename = input.filename ?? check().originalName;
         const contents = fileBytes({ ...input, filename });
         const artifact = await artifacts.replaceArtifact(

@@ -26,7 +26,6 @@ export interface PrepareUploadInput {
   // Lets the upload be sent with this secret instead of the caller's credential.
   uploadSecretSha256?: string;
   expectedRevision?: number;
-  allowShared?: boolean;
 }
 
 interface UploadRow {
@@ -48,7 +47,6 @@ interface UploadRow {
   last_error: string | null;
   upload_secret_sha256: string | null;
   expected_revision: number | null;
-  allow_shared: number;
 }
 
 export class ExecutorUploadService {
@@ -196,7 +194,6 @@ export class ExecutorUploadService {
     idempotencyKey: string;
     uploadSecretSha256?: string;
     expectedRevision?: number;
-    allowShared?: boolean;
   }) {
     const artifact = this.artifacts.getArtifact(input.artifactId);
     if (!artifact)
@@ -212,7 +209,6 @@ export class ExecutorUploadService {
       replaceArtifactId: artifact.id,
       uploadSecretSha256: input.uploadSecretSha256,
       expectedRevision: input.expectedRevision,
-      allowShared: input.allowShared,
     });
   }
 
@@ -230,7 +226,6 @@ export class ExecutorUploadService {
         "uploadSecretSha256 must be 64 hexadecimal characters",
       );
     const expectedRevision = input.expectedRevision ?? null;
-    const allowShared = input.allowShared ? 1 : 0;
     if (secretSha256 && input.replaceArtifactId && expectedRevision === null)
       throw new ArtifactError(
         "expected_revision_required",
@@ -271,8 +266,7 @@ export class ExecutorUploadService {
         existing.sha256 === sha256 &&
         existing.target_artifact_id === (input.replaceArtifactId ?? null) &&
         existing.upload_secret_sha256 === secretSha256 &&
-        existing.expected_revision === expectedRevision &&
-        existing.allow_shared === allowShared;
+        existing.expected_revision === expectedRevision;
       if (!sameMetadata)
         throw new ArtifactError(
           "idempotency_conflict",
@@ -301,11 +295,10 @@ export class ExecutorUploadService {
     }
 
     // Fail before the bytes are sent; the commit checks again.
-    if (input.replaceArtifactId && expectedRevision !== null)
-      this.artifacts.assertReplaceable(
+    if (input.replaceArtifactId)
+      this.artifacts.assertChangeable(
         input.replaceArtifactId,
         expectedRevision,
-        input.allowShared,
       );
     const id = randomUUID();
     const now = new Date();
@@ -318,8 +311,8 @@ export class ExecutorUploadService {
     this.database
       .prepare(
         `INSERT INTO executor_uploads
-         (id, caller_id, idempotency_key, title, slug, filename, folder_id, size_bytes, sha256, state, expires_at, created_at, updated_at, target_artifact_id, upload_secret_sha256, expected_revision, allow_shared)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
+         (id, caller_id, idempotency_key, title, slug, filename, folder_id, size_bytes, sha256, state, expires_at, created_at, updated_at, target_artifact_id, upload_secret_sha256, expected_revision)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -337,7 +330,6 @@ export class ExecutorUploadService {
         input.replaceArtifactId ?? null,
         secretSha256,
         expectedRevision,
-        allowShared,
       );
     return this.pendingResult(this.rowById(id)!);
   }
@@ -478,12 +470,10 @@ export class ExecutorUploadService {
             { originalName: row.filename, contents },
             {
               beforeCommit: () => {
-                if (row.expected_revision !== null)
-                  this.artifacts.assertReplaceable(
-                    row.target_artifact_id!,
-                    row.expected_revision,
-                    row.allow_shared === 1,
-                  );
+                this.artifacts.assertChangeable(
+                  row.target_artifact_id!,
+                  row.expected_revision,
+                );
               },
               onCommit: (artifactId, committedAt) => {
                 const committed = this.database

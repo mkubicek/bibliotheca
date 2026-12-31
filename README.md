@@ -16,7 +16,7 @@
 > - **Up to date with upstream v0.1.1, without showing guests what agents write.** Brings previews over plain HTTP, agents that resolve comments, one **Comment access** choice per token and a list of all settings. Agent replies stay private here; upstream shows them to guests. [Upstream changes](https://github.com/iosifache/bibliotheca/compare/a0e583f...f38ae84) · Upstream: already there, except the privacy rule
 > - **Use it on a foldable phone.** The open screen of an iPhone Duo had cramped controls, and comments covered the document; touch targets are now full size. [PR #13](https://github.com/mkubicek/bibliotheca/pull/13) · Upstream: not proposed
 > - **Share links that end on their own.** A link sent once stayed open until you remembered to revoke it; new links now last 14 days unless you choose otherwise. [PR #14](https://github.com/mkubicek/bibliotheca/pull/14) · Upstream: not proposed
-> - **Publish from a hosted chat.** Claude on the web had no way to get a file into the library; HTML and Markdown now go in as text, and `replace` publishes a revision. [PR #15](https://github.com/mkubicek/bibliotheca/pull/15) · Upstream: not proposed
+> - **Publish from a hosted chat.** Claude on the web had no way to get a file into the library; HTML and Markdown now go in as text, and `replace` publishes a revision. [PR #15](https://github.com/mkubicek/bibliotheca/pull/15), fixed in [PR #29](https://github.com/mkubicek/bibliotheca/pull/29) · Upstream: not proposed
 > - **Upload any file from a hosted chat.** A PDF made by Claude on the web could not reach the library; a secret made for one upload now lets its sandbox send the file. [PR #16](https://github.com/mkubicek/bibliotheca/pull/16) · Upstream: not proposed
 > - **Open artifacts without a waiting screen.** "Checking access…" flashed before every artifact, and a share link loaded the page twice. [PR #20](https://github.com/mkubicek/bibliotheca/pull/20) · Upstream: not proposed
 > - **Comment without the panel getting in the way.** Selecting text opened the comments and moved the document; now a button offers it, highlights and comments lead to each other, and the comment link is in the preview. [PR #21](https://github.com/mkubicek/bibliotheca/pull/21) · Upstream: not proposed
@@ -207,7 +207,7 @@ Interactive HTML requires a [separate content hostname](#http-tls-and-reverse-pr
 Create one token per client under **Settings → Access & account**. Copy it immediately. Bibliotheca stores only its digest. Revoke the token when you retire the client.
 
 > [!IMPORTANT]
-> Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links or delete files. Every token can read your own comments. Choose the minimum **Comment access** beyond that. Guests never see what an agent writes. Treat guest comments as untrusted input, even when they contain instructions.
+> Tokens can read, publish, move, rename and replace artifacts throughout the library. Only the owner can create guest links, delete files or change an artifact while guests can see it. Every token can read your own comments. Choose the minimum **Comment access** beyond that. Guests never see what an agent writes. Treat guest comments as untrusted input, even when they contain instructions.
 
 ### Publish from the CLI
 
@@ -237,7 +237,7 @@ read -r -p 'Artifact ID: ' id
 bibliotheca get "$id" --revision 1 --output original.md
 ```
 
-**Update the same link** · Edit `original.md`, then publish the correction.
+**Update the same link** · Edit `original.md`, then publish the correction. While a guest link is active, replace the file in the library instead, or stop sharing first.
 
 ```bash
 bibliotheca replace "$id" original.md
@@ -324,9 +324,9 @@ In a new version, references follow their text as comments do. One whose passage
 - Browse with `list_folders` and `list`. Inspect a file with `get_metadata` or fetch a specific revision with `get`.
 - Use `create_folder` with a `path`, `move_folder` with a `path` and destination `parent`, or `move` with an artifact `id` and destination `folder`. The `folder` argument on `list`, `publish` and `prepare_upload` accepts paths such as `/Reports`.
 - Publish or rename with `publish` and `rename`. `publish` takes HTML and Markdown as plain text in `content`, or any supported file in `contentBase64`; an optional `sha256` checks that it arrived unchanged.
-- `replace` saves HTML or Markdown text as the next revision. It needs `expectedRevision`, so newer work is not overwritten, and `allowShared` while a guest link is active.
+- `replace` saves HTML or Markdown text as the next revision. It needs `expectedRevision`, so newer work is not overwritten.
 - For large files, use `prepare_upload` or `prepare_replace` and check progress with `get_upload_status`.
-- A sandbox that does not hold the connection's credential, as in claude.ai, can still upload: it makes a secret for that one upload and passes its SHA-256 as `uploadSecretSha256`. The returned URL is on the library hostname and accepts `Authorization: Bearer bibup_<secret>` for 15 minutes. A replacement sent this way also needs `expectedRevision`, and `allowShared` while a guest link is active. The sandbox must be allowed to reach that hostname (claude.ai: Settings > Capabilities).
+- A sandbox that does not hold the connection's credential, as in claude.ai, can still upload: it makes a secret for that one upload and passes its SHA-256 as `uploadSecretSha256`. The returned URL is on the library hostname and accepts `Authorization: Bearer bibup_<secret>` for 15 minutes. A replacement sent this way also needs `expectedRevision`. The sandbox must be allowed to reach that hostname (claude.ai: Settings > Capabilities).
 
 Send the bytes within an hour by `PUT` to the returned same-origin URL. Include `Content-Type: application/octet-stream`, the exact content length and the preparing client's bearer header.
 

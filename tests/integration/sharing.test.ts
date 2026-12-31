@@ -39,6 +39,8 @@ it("uses token fragments, denies bare slugs, preserves links on replacement, and
   const meta = await content.get(`${sharePath}/meta`).set("Host", contentHost);
   expect(meta.status).toBe(200);
   expect(meta.body.artifact.title).toBe("Interactive chart");
+  expect(meta.body.artifact).not.toHaveProperty("folderId");
+  expect(meta.body.artifact).not.toHaveProperty("folderName");
 
   const rejectedRawDocument = await content
     .get(`${sharePath}/content`)

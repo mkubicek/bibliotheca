@@ -130,12 +130,10 @@ it("recovers a partial upload after restart and removes its temporary bytes", as
   expect(application.artifacts.usedStorageBytes()).toBe(payload.length);
 });
 
-it("rejects bad replacement requests without changing the shared original, then commits one retry", async () => {
-  const { application, uploads, put, createHtml, enableShare } =
-    await setupUpload();
+it("rejects bad replacement requests without changing the original, then commits one retry", async () => {
+  const { application, uploads, put, createHtml } = await setupUpload();
   const original = "<h1>Original</h1>";
   const { id } = await createHtml("Original", "original", original);
-  const { url } = await enableShare(id, true);
   const { uploadId } = uploads.prepareReplacement({
     ...metadata,
     artifactId: id,
@@ -147,12 +145,9 @@ it("rejects bad replacement requests without changing the shared original, then 
     status: "pending",
     lastError: expect.stringContaining("SHA-256"),
   });
-  const { artifacts, sharing } = application;
+  const { artifacts } = application;
   expect(artifacts.usedStorageBytes()).toBe(Buffer.byteLength(original));
-  expect(artifacts.getArtifact(id)).toMatchObject({
-    revision: 1,
-    shared: true,
-  });
+  expect(artifacts.getArtifact(id)?.revision).toBe(1);
   expect(
     (await artifacts.readArtifactRevision(id, 1)).contents.toString(),
   ).toBe(original);
@@ -162,5 +157,4 @@ it("rejects bad replacement requests without changing the shared original, then 
   expect((await artifacts.readArtifactRevision(id, 2)).contents).toEqual(
     payload,
   );
-  expect(sharing.getShareDetails(id)?.url).toBe(url);
 });

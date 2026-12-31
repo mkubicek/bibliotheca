@@ -80,7 +80,10 @@ test("disabling comments blocks writes from a previously authorized guest", asyn
   ).toBeVisible();
   await item.getByRole("button", { name: /Share Field/ }).click();
   const dialog = owner.getByRole("dialog");
-  await dialog.getByLabel(/Allow unverified/).uncheck();
+  const allowed = dialog.getByLabel(/Allow unverified/);
+  // Until the settings are loaded it is not ticked, and there is nothing to undo.
+  await expect(allowed).toBeChecked();
+  await allowed.uncheck();
   await dialog.getByRole("button", { name: "Save settings" }).click();
   await expect(item.getByText("Guest comments")).toHaveCount(0);
   const result = await guest.evaluate(async () => {

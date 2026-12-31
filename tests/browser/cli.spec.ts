@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 import { writeFile, readFile } from "node:fs/promises";
 import { test, expect, token, row, share } from "./fixtures";
 
-test("CLI publish and replace update the web library and the same guest link", async ({
+test("CLI publish and replace update the web library, but nothing a guest sees", async ({
   owner,
   guest,
   baseURL,
@@ -70,9 +70,18 @@ test("CLI publish and replace update the web library and the same guest link", a
   const heading = guest.frameLocator("#preview").getByRole("heading");
   await expect(heading).toHaveText("Before");
   await writeFile(file, "# After");
-  await cli("replace", artifactId, file);
+  await expect(cli("replace", artifactId, file)).rejects.toThrow(
+    /Guests can see this artifact/,
+  );
   await guest.reload();
-  await expect(heading).toHaveText("After");
+  await expect(heading).toHaveText("Before");
+  await owner.getByRole("button", { name: "Share Field notes" }).click();
+  await owner.getByRole("button", { name: "Revoke", exact: true }).click();
+  await owner.getByRole("button", { name: "Revoke link" }).click();
+  await expect(owner.getByText("This artifact is private.")).toBeVisible();
+  await owner.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(row(owner).getByText("Private")).toBeVisible();
+  await cli("replace", artifactId, file);
   await cli("get", artifactId, "--revision", "1", "--output", original);
   expect(await readFile(original, "utf8")).toBe("# Before");
   expect(

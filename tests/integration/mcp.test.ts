@@ -253,13 +253,30 @@ describe("MCP Streamable HTTP", () => {
       });
 
       application.sharing.enableShare(id, false);
-      const shared = { id, content: "# Seen by guests", expectedRevision: 2 };
-      expect(await call("replace", shared)).toMatchObject({
-        error: { code: "artifact_shared" },
+      const seen = "# Seen by guests";
+      for (const [name, args] of [
+        ["replace", { content: seen, expectedRevision: 2, allowShared: true }],
+        [
+          "prepare_replace",
+          {
+            filename: "note.md",
+            sizeBytes: seen.length,
+            sha256: sha(seen),
+            idempotencyKey: "shared",
+          },
+        ],
+        ["rename", { title: "Seen by guests" }],
+      ] as const)
+        expect(await call(name, { id, ...args })).toMatchObject({
+          error: { code: "artifact_shared" },
+        });
+      expect(await call("get", { id })).toMatchObject({
+        text: "# Final",
+        artifact: { title: "Note", revision: 2 },
       });
-      expect(await call("get", { id })).toMatchObject({ text: "# Final" });
+      application.sharing.revokeShare(id);
       expect(
-        await call("replace", { ...shared, allowShared: true }),
+        await call("replace", { id, content: "# New", expectedRevision: 2 }),
       ).toMatchObject({ failed: false, revision: 3 });
     } finally {
       await client.close();
@@ -350,14 +367,9 @@ describe("MCP Streamable HTTP", () => {
         revision: 1,
         sha256: sha(bytes),
       });
-      const allowed = await call("prepare_replace", {
-        ...revision,
-        expectedRevision: 1,
-        allowShared: true,
-        idempotencyKey: "three",
-      });
+      application.sharing.revokeShare(artifactId);
       expect(
-        (await send(allowed.uploadUrl, "bibup_" + other, next)).status,
+        (await send(replacement.uploadUrl, "bibup_" + other, next)).status,
       ).toBe(201);
       expect(await call("get_metadata", { id: artifactId })).toMatchObject({
         revision: 2,
