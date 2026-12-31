@@ -117,6 +117,27 @@ test("pages of different sizes do not move the place", async ({ owner }) => {
   }
 });
 
+test("a last page taller than the others opens where it was left", async ({
+  owner,
+}) => {
+  const buffer = unevenPdf(["One", "Two", "Three"], [200, 200, 1500]);
+  await publish(owner, { ...long, buffer });
+  await open(owner);
+  const sheet = shell(owner)
+    .frameLocator("#preview")
+    .locator('[data-page="3"]');
+  await expect
+    .poll(async () => (await sheet.boundingBox())!.height)
+    .toBeGreaterThan(1000);
+  await told(owner, '"at":3,', () => readTo(sheet, 0.5));
+  const before = await top(sheet);
+  await close(owner);
+  await open(owner);
+  await expect
+    .poll(async () => Math.abs((await top(sheet)) - before))
+    .toBeLessThan(2);
+});
+
 test("an EPUB opens at the paragraph the owner left, also in a new version", async ({
   owner,
 }) => {
