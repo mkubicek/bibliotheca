@@ -13,7 +13,7 @@ export interface OfflineLibrary {
   readOnly: string;
   logo: string;
   read: (path: string) => unknown;
-  preview: (id: string) => string | Promise<string>;
+  preview: (id: string, showSummary?: boolean) => string | Promise<string>;
   /** Remembers where the reader is, until the server can be told. */
   keepReading?: (id: string, reading: Reading) => void;
   /** A page on the content origin that shows a preview isolated from this one. */
@@ -35,6 +35,7 @@ interface SavedArtifact {
   comments: unknown[];
   threads: unknown[];
   reading: Reading | null;
+  summary: object | null;
 }
 interface Manifest {
   frameUrl: string | null;
@@ -378,8 +379,8 @@ export async function savedLibrary(): Promise<OfflineLibrary | undefined> {
       // Reading here cannot tell the server, so nothing is marked as read.
       return { artifact: { ...artifact, unread: 0 }, comments, share: null };
     },
-    async preview(id) {
-      const { artifact, threads, reading } = find(id);
+    async preview(id, showSummary) {
+      const { artifact, threads, reading, summary } = find(id);
       const kept = await readReading(id);
       const html = await store<string | undefined>(
         "documents",
@@ -397,6 +398,8 @@ export async function savedLibrary(): Promise<OfflineLibrary | undefined> {
           document: html,
           reading:
             kept && kept.readAt > (reading?.readAt ?? "") ? kept : reading,
+          summary,
+          showSummary,
           saved: true,
         },
       });

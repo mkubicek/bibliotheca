@@ -2,6 +2,7 @@ import express from "express";
 import type { AppConfig } from "./config.js";
 import type { ArtifactRepository } from "./artifacts.js";
 import type { SqliteDatabase } from "./database.js";
+import type { Summaries } from "./summaries.js";
 import type { ThreadedComments } from "./threads.js";
 import { createAccessVerifier } from "./access.js";
 import { originHost } from "./config.js";
@@ -15,6 +16,7 @@ interface Dependencies {
   database: SqliteDatabase;
   artifacts: ArtifactRepository;
   comments: ThreadedComments;
+  summaries: Summaries;
 }
 
 /**
@@ -28,6 +30,7 @@ export function createAgentSignIn({
   database,
   artifacts,
   comments,
+  summaries,
 }: Dependencies) {
   const signIn = config.accessSignIn;
   if (!signIn?.agents) return undefined;
@@ -69,6 +72,7 @@ export function createAgentSignIn({
     artifacts,
     uploads,
     comments,
+    summaries,
     // The gate above has already decided who is calling.
     sessions: {
       authenticateBearer: () => accessCaller,

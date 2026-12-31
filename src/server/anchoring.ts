@@ -18,25 +18,42 @@ export interface Quote {
 
 const squeeze = (value: string) => value.replace(/\s+/g, "");
 
+type Target = Partial<Quote> & { quote: string };
+
 /**
  * Finds the one place a quote supplied by an agent points at. Surrounding text,
  * if given, has to match; without it the quote must appear only once.
  */
 export function placeQuote(
   text: string,
-  target: Partial<Quote> & { quote: string },
+  target: Target,
 ): Quote | "missing" | "ambiguous" {
+  const found = quoteFinder(text)(target);
+  return typeof found === "string" ? found : found.place;
+}
+
+/** The same for many quotes from one text, with where each begins and ends. */
+export function quoteFinder(text: string) {
   const { squeezed, origin } = squeezeWithOrigin(text);
-  const quote = squeeze(target.quote);
-  const prefix = squeeze(target.prefix ?? "").slice(-CONTEXT);
-  const suffix = squeeze(target.suffix ?? "").slice(0, CONTEXT);
-  const places = occurrences(squeezed, quote).filter(
-    (at) =>
-      squeezed.endsWith(prefix, at) &&
-      squeezed.startsWith(suffix, at + quote.length),
-  );
-  if (places.length !== 1) return places.length ? "ambiguous" : "missing";
-  return quoteAt(text, origin, places[0], quote.length);
+  return (
+    target: Target,
+  ): { place: Quote; start: number; end: number } | "missing" | "ambiguous" => {
+    const quote = squeeze(target.quote);
+    const prefix = squeeze(target.prefix ?? "").slice(-CONTEXT);
+    const suffix = squeeze(target.suffix ?? "").slice(0, CONTEXT);
+    const places = occurrences(squeezed, quote).filter(
+      (at) =>
+        squeezed.endsWith(prefix, at) &&
+        squeezed.startsWith(suffix, at + quote.length),
+    );
+    if (places.length !== 1) return places.length ? "ambiguous" : "missing";
+    const [at] = places;
+    return {
+      place: quoteAt(text, origin, at, quote.length),
+      start: origin[at],
+      end: origin[at + quote.length - 1] + 1,
+    };
+  };
 }
 
 function squeezeWithOrigin(text: string) {
@@ -97,9 +114,22 @@ export async function readableText(
   if (isDocument(fileType)) return viewers[fileType].text(contents);
   if (fileType !== "html" && fileType !== "markdown") return "";
   const source = contents.toString("utf8");
-  const html = fileType === "markdown" ? renderMarkdown(source) : source;
+  return plainText(fileType === "markdown" ? renderMarkdown(source) : source);
+}
+
+/** Without what the page does not show, such as the title of its window. */
+export function shownHtml(html: string): string {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(
+      /<(script|style|noscript|template|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
+      " ",
+    );
+}
+
+export function plainText(html: string): string {
   return htmlSearchText(
-    html.replace(
+    shownHtml(html).replace(
       /&([a-z]+);/g,
       (match, name: string) => entities[name] ?? match,
     ),
@@ -134,8 +164,9 @@ export async function followRevision(
   previous: Version,
 ): Promise<void> {
   const { id, updatedAt, fileType } = current.artifact;
-  // The owner's and guests' comments, and the threads agents started.
-  const tables = ["comments", "thread_entries"] as const;
+  // The owner's and guests' comments, the threads agents started, and the
+  // passages a summary refers to.
+  const tables = ["comments", "thread_entries", "summary_sources"] as const;
   const anchors = tables.flatMap((table) =>
     (
       database

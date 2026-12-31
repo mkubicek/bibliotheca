@@ -30,18 +30,25 @@ const dark = `
  #contents button:hover{background:#34353c}#contents button[aria-current]{background:#3b82f640}
 `;
 
+// An encrypted or damaged PDF still uploads and downloads; it just has no text.
+async function pages(bytes: Buffer) {
+  try {
+    // Loaded on first use: pdf.js is large and most requests never need it.
+    const { pdfPages } = await import("./pdf-text.js");
+    return await pdfPages(bytes);
+  } catch {
+    return [];
+  }
+}
+
 export const pdf = {
   scripted: true,
-  // An encrypted or damaged PDF still uploads and downloads; it just has no text.
-  async text(bytes: Buffer) {
-    try {
-      // Loaded on first use: pdf.js is large and most requests never need it.
-      const { pdfText } = await import("./pdf-text.js");
-      return await pdfText(bytes);
-    } catch {
-      return "";
-    }
-  },
+  text: async (bytes: Buffer) => (await pages(bytes)).join("\n"),
+  sections: async (bytes: Buffer) =>
+    (await pages(bytes)).map((text, index) => ({
+      title: "Page " + (index + 1),
+      text,
+    })),
   async validate(bytes: Buffer) {
     return (
       bytes.subarray(0, 5).toString("ascii") === "%PDF-" &&

@@ -20,6 +20,7 @@ import {
 import { FixedWindowRateLimiter, type AdminSession } from "./auth.js";
 import { tokenAccessLevels, type AgentSessions } from "./agent-permissions.js";
 import { readingSchema, type ReadingPlaces } from "./reading-places.js";
+import type { Summaries } from "./summaries.js";
 import type { ThreadedComments } from "./threads.js";
 import { SharingService } from "./sharing.js";
 import {
@@ -84,12 +85,13 @@ export interface AdminRouterDependencies {
   sharing: SharingService;
   comments: ThreadedComments;
   places: ReadingPlaces;
+  summaries: Summaries;
 }
 
 export function createAdminApi(
   dependencies: AdminRouterDependencies,
 ): express.Router {
-  const { config, artifacts, sessions, sharing, comments, places } =
+  const { config, artifacts, sessions, sharing, comments, places, summaries } =
     dependencies;
   const router = express.Router();
   const loginLimiter = new FixedWindowRateLimiter(5, 15 * 60 * 1000);
@@ -316,6 +318,14 @@ export function createAdminApi(
     answerSignedOut(request, response);
   });
 
+  /** The list says which artifacts have a summary, so it can link to it. */
+  function listed(options: Parameters<typeof artifacts.listArtifacts>[0]) {
+    const summarized = summaries.summarized();
+    return artifacts.listArtifacts(options).map((artifact) => ({
+      ...ownerArtifact(artifact),
+      summarized: summarized.has(artifact.id),
+    }));
+  }
   router.get("/artifacts", (request, response) => {
     const search =
       typeof request.query.search === "string"
@@ -330,7 +340,7 @@ export function createAdminApi(
         used: artifacts.usedStorageBytes(),
         limit: config.storageLimitBytes,
       },
-      artifacts: artifacts.listArtifacts({ search, folder }).map(ownerArtifact),
+      artifacts: listed({ search, folder }),
     });
   });
 
@@ -380,8 +390,9 @@ export function createAdminApi(
         limit: config.storageLimitBytes,
       },
       folders: artifacts.listFolders(),
-      artifacts: artifacts.listArtifacts({}).map((artifact) => ({
-        artifact: ownerArtifact(artifact),
+      artifacts: listed({}).map((artifact) => ({
+        artifact,
+        summary: summaries.get(artifact),
         comments: comments.listWithReplies(artifact.id),
         threads: comments.threads(artifact.id),
         reading: places.get(artifact.id),

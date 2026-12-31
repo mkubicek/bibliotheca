@@ -314,19 +314,32 @@ async function start() {
   addEventListener("resize", refit);
 
   async function find(target: Quote) {
-    const quote = squeeze(target.quote);
+    const { quote, prefix, suffix } = {
+      quote: squeeze(target.quote),
+      prefix: squeeze(target.prefix),
+      suffix: squeeze(target.suffix),
+    };
     let fallback = 0;
     for (let page = 1; page <= count; page++) {
       const { items } = await (await pdf.getPage(page)).getTextContent();
       const text = squeeze(
         items.map((item) => ("str" in item ? item.str : "")).join(""),
       );
-      const at = text.indexOf(quote);
-      if (at < 0) continue;
-      const before = text.slice(0, at);
-      const prefix = squeeze(target.prefix);
-      if (before.endsWith(prefix) || prefix.endsWith(before)) return goTo(page);
-      fallback ||= page;
+      // By the same rule as the highlight.
+      for (
+        let at = text.indexOf(quote);
+        at >= 0;
+        at = text.indexOf(quote, at + 1)
+      ) {
+        const before = text.slice(0, at);
+        const after = text.slice(at + quote.length);
+        if (
+          (before.endsWith(prefix) || prefix.endsWith(before)) &&
+          (after.startsWith(suffix) || suffix.startsWith(after))
+        )
+          return goTo(page);
+        fallback ||= page;
+      }
     }
     if (fallback) goTo(fallback);
   }

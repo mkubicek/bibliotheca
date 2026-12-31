@@ -14,6 +14,7 @@ const forkMigrations: Array<[string, (database: SqliteDatabase) => void]> = [
   ["upstream-agent-replies", moveUpstreamReplies],
   ["sandbox-uploads", addSandboxUploads],
   ["reading-places", createReadingPlaces],
+  ["summaries", createSummaries],
 ];
 
 export function applyForkMigrations(database: SqliteDatabase): void {
@@ -195,4 +196,32 @@ function createReadingPlaces(database: SqliteDatabase): void {
     place TEXT NOT NULL,
     read_at TEXT NOT NULL
   )`);
+}
+
+/**
+ * A summary's passages have the columns of an annotation, so that they follow
+ * their text into a new revision in the same way.
+ */
+function createSummaries(database: SqliteDatabase): void {
+  database.exec(`
+    CREATE TABLE summaries (
+      artifact_id TEXT PRIMARY KEY REFERENCES artifacts(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL,
+      pyramid TEXT NOT NULL,
+      agent_name TEXT,
+      agent_model TEXT,
+      agent_effort TEXT,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE summary_sources (
+      id TEXT PRIMARY KEY,
+      artifact_id TEXT NOT NULL REFERENCES summaries(artifact_id) ON DELETE CASCADE,
+      label TEXT NOT NULL,
+      annotation_quote TEXT NOT NULL,
+      annotation_prefix TEXT NOT NULL,
+      annotation_suffix TEXT NOT NULL,
+      annotation_version TEXT NOT NULL
+    );
+    CREATE INDEX summary_sources_artifact_idx ON summary_sources(artifact_id);
+  `);
 }
